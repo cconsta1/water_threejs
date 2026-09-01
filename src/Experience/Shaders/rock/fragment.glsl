@@ -26,27 +26,65 @@ varying vec3 vObjectPosition;
 
 #include ../includes/simplexNoise3d.glsl
 
+// Cheap gradient of the fbm field, for bump mapping the rock surface
+vec3 fbmGradient(vec3 p, float epsilon)
+{
+    float base = simplexFbm(p);
+    return vec3(
+        simplexFbm(p + vec3(epsilon, 0.0, 0.0)) - base,
+        simplexFbm(p + vec3(0.0, epsilon, 0.0)) - base,
+        simplexFbm(p + vec3(0.0, 0.0, epsilon)) - base
+    ) / epsilon;
+}
+
 void main()
 {
     vec3 N = normalize(vWorldNormal);
 
-    // ── Strata ──
-    // Band on height, then warp the bands so they are not perfect rings
-    float warp = simplexFbm(vWorldPosition * 0.030) * 6.5;
+    // ── Surface relief ──
+    // Marching cubes gives a smooth watertight hull, which reads as clay
+    // without this. Perturbing the normal adds crag and pitting at no cost
+    // to the silhouette or the triangle count.
+    float viewDistance = length(vWorldPosition - cameraPosition);
 
-    // Two band frequencies: broad beds with finer laminations inside them,
-    // which is what makes sedimentary rock read as layered at any distance.
-    float coarse = sin((vWorldPosition.y + warp) * 0.30);
-    float fineBands = sin((vWorldPosition.y + warp * 1.4) * 1.15);
-    float bands = coarse + fineBands * 0.45;
-    float strata = smoothstep(-0.55, 0.55, bands);
+    vec3 cragGradient = fbmGradient(vWorldPosition * 0.055, 0.6);
+    N = normalize(N - (cragGradient - dot(cragGradient, N) * N) * 0.55);
+
+    // The fine pitting is invisible past a few hundred units, and it is four
+    // extra noise evaluations per pixel, so skip it once it stops mattering.
+    if(viewDistance < 420.0)
+    {
+        vec3 pitGradient = fbmGradient(vWorldPosition * 0.24, 0.35);
+        float pitFade = 1.0 - smoothstep(180.0, 420.0, viewDistance);
+        N = normalize(N - (pitGradient - dot(pitGradient, N) * N) * 0.16 * pitFade);
+    }
+
+    // ── Strata ──
+    // Banded on object-space height, not world height: banding in world space
+    // makes the layers wrap around a bulging form like stripes rather than
+    // reading as horizontal beds cut through it.
+    float warp = simplexFbm(vObjectPosition * 0.045) * 3.0;
+
+    float coarse = sin((vObjectPosition.y + warp) * 0.135);
+    float fineBands = sin((vObjectPosition.y + warp * 1.5) * 0.46);
+    float bands = coarse + fineBands * 0.30;
+
+    // Vary bed thickness and let them fade in and out, so the rock does not
+    // read as evenly ruled stripes
+    float bedVariation = simplexFbm(vObjectPosition * 0.02 + 11.3);
+    bands *= 0.55 + 0.75 * (bedVariation * 0.5 + 0.5);
+
+    // Bedding planes only show where the surface cuts across them; on a
+    // near-horizontal face you are looking along the bed, so they fade out.
+    float bedding = 1.0 - abs(N.y);
+    float strata = mix(0.5, smoothstep(-0.75, 0.75, bands), bedding * 0.7);
 
     // Coarse rock grain over the top
     float grain = simplexFbm(vWorldPosition * 0.16) * 0.5 + 0.5;
     float fine = simplexFbm(vWorldPosition * 0.75) * 0.5 + 0.5;
 
     vec3 albedo = uRockColor;
-    albedo *= mix(0.55, 1.42, strata);
+    albedo *= mix(0.78, 1.18, strata);
     albedo *= mix(0.74, 1.24, grain);
     albedo *= mix(0.88, 1.12, fine);
 

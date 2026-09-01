@@ -87,20 +87,23 @@ export const colors = {
 // Eroded stone arches and stacks, ringed around the viewer.
 export const islands = {
     seed: 20260901,
-    count: 26,
-    minRadius: 95,    // a few loom close enough to read as architecture
+    count: 15,
+    minRadius: 150,   // a few loom close enough to read as architecture
     maxRadius: 1450,
     // Bias toward the near field: distance is otherwise dominated by the
     // large outer annulus and everything ends up lost in the haze.
     distanceBias: 2.3,
     // A handful of deliberately large formations near the camera
-    heroCount: 3,
-    heroRadiusMin: 210,
-    heroRadiusMax: 480,
-    heroScaleMin: 1.8,
-    heroScaleMax: 3.1,
+    heroCount: 2,
+    heroRadiusMin: 260,
+    heroRadiusMax: 520,
+    heroScaleMin: 1.7,
+    heroScaleMax: 2.8,
+    // Marching-cubes grid per formation. Cost is cubic, so this is the main
+    // lever on load time.
+    resolution: 44,
     // Nothing may sit within this radius of the camera, or it fills the lens
-    cameraClearance: 175
+    cameraClearance: 215
 }
 
 // ─── Storm ────────────────────────────────────────────────────
@@ -120,7 +123,10 @@ export const quality = {
     // Measured on an M4 Pro at 3024x1964: a 5.9 megapixel frame ran at 36fps,
     // so the budget has to be well under that. The ocean fragment shader is
     // the cost centre — several octaves of simplex noise for every pixel.
-    megapixelBudget: 2.6,
+    // Profiled on an M4 Pro at 3024x1964: islands, ocean, sky and bloom each
+    // cost 6-15fps at 2.6MP, with no single hotspot to optimise away — the
+    // scene is simply noise-heavy per pixel. Budgeting down is the honest fix.
+    megapixelBudget: 1.9,
     maxPixelRatio: 2,
     minPixelRatio: 0.7,
     oceanSegmentsHigh: 512,

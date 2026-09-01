@@ -74,10 +74,15 @@ also resolves the `#include` directives that share the noise functions.
 `devicePixelRatio`. The ocean fragment shader runs several octaves of simplex
 noise per pixel, so cost scales directly with the pixel count: on a 3024x1964
 Retina panel at `devicePixelRatio` 2 the naive path renders a 5.9 megapixel
-frame and drops to 36fps. Budgeting the frame to 2.6 megapixels — and the mesh
-to 288 segments with it — puts the same display back at 72fps with no visible
+frame and drops to 36fps. Budgeting the frame down — and the mesh to 288
+segments with it — puts the same display back near 70fps with no visible
 softening. The budget is re-derived on resize, so moving the window between
 displays re-tunes it.
+
+Profiling at 2.6MP put islands at ~13fps, the ocean at ~15, the storm dome at
+~8 and bloom at ~6: the cost is spread evenly across noise-heavy fragment
+shaders with no single hotspot worth optimising away, which is why the budget
+is the lever rather than any one pass.
 
 ## Notes
 
@@ -86,10 +91,26 @@ its decay; `Ocean` and `Islands` both read it each frame. Lighting only the
 clouds makes strikes look painted onto the sky rather than happening in the
 world.
 
-**The arches are primitives, eroded.** An arch is a half-torus, a stack is a
-tapered cylinder, and both get the same noise displacement pass, scaled by
-height so the base stays broad while the crown is eaten away. The layout uses
-a seeded PRNG so the scene is identical on every reload, and any formation
-landing within `cameraClearance` of the camera is rejected — placing by
-distance from the origin is not enough when the camera itself sits well
-off-centre.
+**The rock is signed distance fields, marched into meshes.** The first version
+displaced the vertices of a torus or cylinder, and it looked terrible: adjacent
+vertices move independently, so faces stretch into spikes and pass through each
+other. An SDF is watertight by construction and cannot self-intersect, and
+polynomial smooth-minimum melts separate lumps into one continuous mass, so a
+stack reads as eroded rock rather than a pile of primitives. `Utils/
+MarchingCubes.js` polygonises them; erosion is noise *subtracted from the
+field*, which eats into the surface everywhere at once instead of tearing it.
+
+Two things that follow from this:
+
+- Each formation is anchored against its own measured bounding box, not a
+  fixed depth. Marching cubes does not reach the bottom of the sampling
+  volume, so an assumed offset leaves the smaller formations hanging in the
+  air.
+- Surface crag is a normal perturbation in the fragment shader, not geometry.
+  That keeps the triangle count low and the silhouette clean, and the fine
+  pitting layer fades out past 420 units where it stops being visible.
+
+The layout uses a seeded PRNG so the scene is identical on every reload, and
+any formation landing within `cameraClearance` of the camera is rejected —
+placing by distance from the origin is not enough when the camera itself sits
+well off-centre.
