@@ -1,10 +1,10 @@
+varying vec3 vObjectNormal;
 varying vec3 vWorldPosition;
 varying vec3 vWorldNormal;
-varying vec3 vObjectPosition;
 
 void main()
 {
-    vObjectPosition = position;
+    vObjectNormal = normalize(normal);
 
     vec4 worldPosition = modelMatrix * vec4(position, 1.0);
     vWorldPosition = worldPosition.xyz;

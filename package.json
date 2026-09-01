@@ -17,5 +17,7 @@
     "lil-gui": "^0.20.0",
     "three": "^0.174.0"
   },
-  "description": "Real-time ocean surface simulation with Gerstner waves and GLSL shaders, in Three.js"
+  "description": "Real-time ocean surface simulation with Gerstner waves and GLSL shaders, in Three.js",
+  "license": "MIT",
+  "author": "Charalambos Constantinou"
 }

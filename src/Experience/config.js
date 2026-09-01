@@ -78,32 +78,29 @@ export const colors = {
     fog:     new THREE.Color(0.30,  0.29,  0.22),  // brown-grey corrosive haze
     sun:     new THREE.Color(0.95,  0.86,  0.62),  // filtered, sickly warm
     skyTint: new THREE.Color(0.30,  0.26,  0.20),  // bruised brown-grey storm
-    rock:     new THREE.Color(0.20,  0.185, 0.165), // eroded basalt, pale enough to read
     cloudDark: new THREE.Color(0.055, 0.052, 0.048), // the thick cores
-    cloudLight:new THREE.Color(0.44,  0.41,  0.35)   // thin, backlit patches
+    cloudLight:new THREE.Color(0.44,  0.41,  0.35),  // thin, backlit patches
+
+    // The companion world: a cold rust-and-ochre gas giant
+    planetDark:  new THREE.Color(0.13,  0.065, 0.048),
+    planetLight: new THREE.Color(0.86,  0.56,  0.32)
 }
 
-// ─── Islands ──────────────────────────────────────────────────
-// Eroded stone arches and stacks, ringed around the viewer.
-export const islands = {
-    seed: 20260901,
-    count: 15,
-    minRadius: 150,   // a few loom close enough to read as architecture
-    maxRadius: 1450,
-    // Bias toward the near field: distance is otherwise dominated by the
-    // large outer annulus and everything ends up lost in the haze.
-    distanceBias: 2.3,
-    // A handful of deliberately large formations near the camera
-    heroCount: 2,
-    heroRadiusMin: 260,
-    heroRadiusMax: 520,
-    heroScaleMin: 1.7,
-    heroScaleMax: 2.8,
-    // Marching-cubes grid per formation. Cost is cubic, so this is the main
-    // lever on load time.
-    resolution: 44,
-    // Nothing may sit within this radius of the camera, or it fills the lens
-    cameraClearance: 215
+// ─── Companion planet ─────────────────────────────────────────
+// A banded gas giant low over the horizon. Sits just inside the storm
+// dome so it reads as far off rather than as scenery in the scene.
+export const planet = {
+    radius: 1500,
+    distance: 8200,
+    // The camera looks toward the sun at azimuth 158. Sitting the planet on
+    // that same bearing shows its night side, so it is offset far enough to
+    // catch the light across its face and still stay comfortably in frame.
+    azimuth: 132,
+    elevation: 4.2,           // degrees above the horizon — low, so it looms
+    tilt: 14,                 // pole tilt, so the bands are not level
+    haze: 0.30,               // how far it is pushed back into the storm haze
+    ambient: 0.06,            // night side, lit only by scattered light
+    terminatorSoftness: 0.34  // a thick atmosphere blurs the day/night edge
 }
 
 // ─── Storm ────────────────────────────────────────────────────
@@ -123,14 +120,14 @@ export const quality = {
     // Measured on an M4 Pro at 3024x1964: a 5.9 megapixel frame ran at 36fps,
     // so the budget has to be well under that. The ocean fragment shader is
     // the cost centre — several octaves of simplex noise for every pixel.
-    // Profiled on an M4 Pro at 3024x1964: islands, ocean, sky and bloom each
-    // cost 6-15fps at 2.6MP, with no single hotspot to optimise away — the
-    // scene is simply noise-heavy per pixel. Budgeting down is the honest fix.
-    megapixelBudget: 1.9,
+    // Profiled on an M4 Pro at 3024x1964: the cost is spread across the
+    // ocean, storm and bloom passes with no single hotspot to optimise away —
+    // the scene is simply noise-heavy per pixel, so the budget is the lever.
+    megapixelBudget: 3.0,
     maxPixelRatio: 2,
     minPixelRatio: 0.7,
     oceanSegmentsHigh: 512,
-    oceanSegmentsLow: 288
+    oceanSegmentsLow: 320
 }
 
 // ─── Renderer ─────────────────────────────────────────────────

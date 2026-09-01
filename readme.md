@@ -1,8 +1,8 @@
 # Caustic
 
-A corrosive ocean on a dead world, in Three.js. Gerstner waves on the GPU,
-a churning storm ceiling with lightning that lights the scene, and eroded
-stone arches as the only things still standing above the waterline.
+A corrosive ocean on a dead world, in Three.js. Gerstner waves on the GPU, a
+churning storm ceiling with lightning that lights the whole scene, and a banded
+gas giant hanging low over the horizon.
 
 Branches: `main` is a Mediterranean sea, `acid-world` is this. The engine is
 shared — most of the difference is `config.js` and the palette.
@@ -42,12 +42,12 @@ src/Experience/
 │   ├── Sky.js             storm dome + lightning, owns the sun direction
 │   ├── Environment.js     renders the sky into a cubemap for reflections
 │   ├── Ocean.js           the wave mesh and its ShaderMaterial
-│   └── Islands.js         procedurally eroded arches, stacks and mesas
+│   └── Planet.js          the companion gas giant on the horizon
 ├── Shaders/
 │   ├── includes/          gerstnerWave, simplexNoise3d, valueNoise3d, fresnel
 │   ├── ocean/             vertex + fragment
 │   ├── storm/             vertex + fragment
-│   ├── rock/              vertex + fragment
+│   ├── planet/            vertex + fragment
 │   └── grade/             vertex + fragment
 └── Utils/                 EventEmitter, Sizes, Time, Resources, Debug, Stats,
                         Quality
@@ -70,47 +70,40 @@ also resolves the `#include` directives that share the noise functions.
 
 ## Performance
 
-`Utils/Quality.js` sizes the frame to a megapixel budget rather than trusting
-`devicePixelRatio`. The ocean fragment shader runs several octaves of simplex
-noise per pixel, so cost scales directly with the pixel count: on a 3024x1964
-Retina panel at `devicePixelRatio` 2 the naive path renders a 5.9 megapixel
-frame and drops to 36fps. Budgeting the frame down — and the mesh to 288
-segments with it — puts the same display back near 70fps with no visible
-softening. The budget is re-derived on resize, so moving the window between
-displays re-tunes it.
+Two things keep the frame rate up.
 
-Profiling at 2.6MP put islands at ~13fps, the ocean at ~15, the storm dome at
-~8 and bloom at ~6: the cost is spread evenly across noise-heavy fragment
-shaders with no single hotspot worth optimising away, which is why the budget
-is the lever rather than any one pass.
+**`Utils/Quality.js` sizes the frame to a megapixel budget** rather than
+trusting `devicePixelRatio`. On a 3024x1964 Retina panel at `devicePixelRatio`
+2 the naive path renders a 5.9 megapixel frame; the fragment shaders here are
+noise-heavy, so cost scales almost linearly with that number. The budget is
+re-derived on resize, so moving the window between displays re-tunes it.
+
+**The ocean shader fades its own detail with distance.** It ran five octaves of
+ripple normal plus four foam layers for every pixel, including pixels near the
+horizon where each octave covers well under one pixel and simply averages out.
+Gating the fine octaves on view distance removed most of that cost for free:
+profiled at 1512x982 @2x, hiding the ocean entirely gained 32fps before the
+change and almost nothing after it.
+
+Measured end to end on that display: **32fps at the start of this work, 65fps
+now** — and at a sharper pixel ratio than the intermediate versions ran at.
 
 ## Notes
 
-**Lightning is one source, three consumers.** `Sky` owns the flash value and
-its decay; `Ocean` and `Islands` both read it each frame. Lighting only the
-clouds makes strikes look painted onto the sky rather than happening in the
-world.
+**Lightning is one source, two consumers.** `Sky` owns the flash value and its
+decay; `Ocean` reads it each frame. Lighting only the clouds makes strikes look
+painted onto the sky rather than happening in the world.
 
-**The rock is signed distance fields, marched into meshes.** The first version
-displaced the vertices of a torus or cylinder, and it looked terrible: adjacent
-vertices move independently, so faces stretch into spikes and pass through each
-other. An SDF is watertight by construction and cannot self-intersect, and
-polynomial smooth-minimum melts separate lumps into one continuous mass, so a
-stack reads as eroded rock rather than a pile of primitives. `Utils/
-MarchingCubes.js` polygonises them; erosion is noise *subtracted from the
-field*, which eats into the surface everywhere at once instead of tearing it.
+**The storm replaces the physical sky model.** `Sky` is a dome with its own
+multi-octave sheared FBM rather than three.js's `Sky` object — there is no
+clear atmosphere here to scatter, just a permanent overcast deck.
 
-Two things that follow from this:
+**The planet is placed by bearing, not by eye.** Its azimuth is offset from the
+sun's so the terminator falls across its face; sitting it on the same bearing
+as the sun shows only its night side. Limb darkening is measured against the
+real view direction — an object-space axis darkens a fixed hemisphere no matter
+where the camera is, which is a tempting shortcut and a wrong one.
 
-- Each formation is anchored against its own measured bounding box, not a
-  fixed depth. Marching cubes does not reach the bottom of the sampling
-  volume, so an assumed offset leaves the smaller formations hanging in the
-  air.
-- Surface crag is a normal perturbation in the fragment shader, not geometry.
-  That keeps the triangle count low and the silhouette clean, and the fine
-  pitting layer fades out past 420 units where it stops being visible.
+## License
 
-The layout uses a seeded PRNG so the scene is identical on every reload, and
-any formation landing within `cameraClearance` of the camera is rejected —
-placing by distance from the origin is not enough when the camera itself sits
-well off-centre.
+MIT — see [LICENSE](LICENSE).

@@ -2,7 +2,7 @@ import Experience from '../Experience.js'
 import Sky from './Sky.js'
 import Environment from './Environment.js'
 import Ocean from './Ocean.js'
-import Islands from './Islands.js'
+import Planet from './Planet.js'
 
 export default class World
 {
@@ -18,9 +18,9 @@ export default class World
             // Order matters: the storm dome is captured into the environment
             // map, which the ocean then samples for its reflections.
             this.sky = new Sky()
+            this.planet = new Planet()
             this.environment = new Environment()
             this.ocean = new Ocean()
-            this.islands = new Islands()
 
             // Moving the sun invalidates the captured sky
             this.sky.onSunChange(() =>
@@ -35,10 +35,10 @@ export default class World
         if(this.sky)
             this.sky.update()
 
+        if(this.planet)
+            this.planet.update()
+
         if(this.ocean)
             this.ocean.update()
-
-        if(this.islands)
-            this.islands.update()
     }
 }

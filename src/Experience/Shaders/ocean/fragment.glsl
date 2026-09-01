@@ -40,8 +40,14 @@ varying vec2 vUv;
 // Five octaves of ripple, from wind chop down to capillary waves,
 // so the surface never reads as flat plastic.
 // ───────────────────────────────────────────────────────────────
-vec3 perturbNormal(vec3 baseNormal)
+vec3 perturbNormal(vec3 baseNormal, float viewDistance)
 {
+    // The fine octaves cover well under a pixel once the surface is far
+    // away, so they cost a full simplex evaluation each to produce noise
+    // that averages out. Fading them by distance is free quality.
+    float midDetail = 1.0 - smoothstep(260.0, 900.0, viewDistance);
+    float fineDetail = 1.0 - smoothstep(90.0, 340.0, viewDistance);
+
     // Domain warp: noise distorting noise coordinates, for an organic feel
     float warpTime = uTime * 0.04;
     vec3 warp = vec3(
@@ -63,22 +69,29 @@ vec3 perturbNormal(vec3 baseNormal)
     float r2z = simplexNoise3d(p2 + vec3(5.2, 0.0, 2.8)) * 0.55;
 
     // Layer 3 — micro ripples
-    float t3 = uTime * 0.35;
-    vec3 p3 = vWorldPosition * 0.45 + vec3(t3 * 0.4, 0.0, -t3 * 0.25);
-    float r3x = simplexNoise3d(p3) * 0.35;
-    float r3z = simplexNoise3d(p3 + vec3(3.1, 2.7, 0.0)) * 0.35;
+    float r3x = 0.0, r3z = 0.0;
+    if(midDetail > 0.002)
+    {
+        float t3 = uTime * 0.35;
+        vec3 p3 = vWorldPosition * 0.45 + vec3(t3 * 0.4, 0.0, -t3 * 0.25);
+        r3x = simplexNoise3d(p3) * 0.35 * midDetail;
+        r3z = simplexNoise3d(p3 + vec3(3.1, 2.7, 0.0)) * 0.35 * midDetail;
+    }
 
-    // Layer 4 — capillary waves
-    float t4 = uTime * 0.5;
-    vec3 p4 = vWorldPosition * 0.9 + vec3(-t4 * 0.2, 0.0, t4 * 0.15);
-    float r4x = simplexNoise3d(p4) * 0.22;
-    float r4z = simplexNoise3d(p4 + vec3(1.9, 0.5, 4.3)) * 0.22;
+    // Layers 4 and 5 — capillary waves and ultra-fine detail
+    float r4x = 0.0, r4z = 0.0, r5x = 0.0, r5z = 0.0;
+    if(fineDetail > 0.002)
+    {
+        float t4 = uTime * 0.5;
+        vec3 p4 = vWorldPosition * 0.9 + vec3(-t4 * 0.2, 0.0, t4 * 0.15);
+        r4x = simplexNoise3d(p4) * 0.22 * fineDetail;
+        r4z = simplexNoise3d(p4 + vec3(1.9, 0.5, 4.3)) * 0.22 * fineDetail;
 
-    // Layer 5 — ultra-fine detail, kills any remaining smoothness
-    float t5 = uTime * 0.7;
-    vec3 p5 = vWorldPosition * 1.8 + vec3(t5 * 0.15, 0.0, -t5 * 0.1);
-    float r5x = simplexNoise3d(p5) * 0.15;
-    float r5z = simplexNoise3d(p5 + vec3(6.4, 3.2, 1.1)) * 0.15;
+        float t5 = uTime * 0.7;
+        vec3 p5 = vWorldPosition * 1.8 + vec3(t5 * 0.15, 0.0, -t5 * 0.1);
+        r5x = simplexNoise3d(p5) * 0.15 * fineDetail;
+        r5z = simplexNoise3d(p5 + vec3(6.4, 3.2, 1.1)) * 0.15 * fineDetail;
+    }
 
     vec3 rippleNormal = normalize(vec3(
         (r1x + r2x + r3x + r4x + r5x) * uRippleStrength,
@@ -93,9 +106,12 @@ vec3 perturbNormal(vec3 baseNormal)
 // Anisotropic foam: streaks stretched along the wind, punched
 // through by a cellular mask so it reads as wisps, not paint.
 // ───────────────────────────────────────────────────────────────
-float computeFoam()
+float computeFoam(float viewDistance)
 {
     vec2 worldXZ = vWorldPosition.xz;
+
+    // Foam detail is sub-pixel in the distance; the streaks alone carry it
+    float foamDetail = 1.0 - smoothstep(400.0, 1200.0, viewDistance);
 
     vec2 windDir = normalize(vec2(0.85, 0.35));
     vec2 windPerp = vec2(-windDir.y, windDir.x);
@@ -118,13 +134,19 @@ float computeFoam()
     streak2 = smoothstep(0.35, 0.8, streak2) * 0.45;
 
     // Layer 3 — cellular texture, a soft gradient rather than a hard mask
-    float cell1 = abs(simplexNoise3d(vec3(worldXZ * 0.5, uTime * 0.08)));
-    float cell2 = abs(simplexNoise3d(vec3(worldXZ * 1.0 + 5.3, uTime * 0.12)));
-    float cellular = smoothstep(0.03, 0.20, cell1 * cell2);
+    float cellular = 1.0;
+    float spray = 0.0;
 
-    // Layer 4 — fine spray wisps
-    float spray = simplexNoise3d(vec3(stretchB + uTime * vec2(0.05, 0.02), uTime * 0.12));
-    spray = smoothstep(0.60, 0.92, spray) * 0.3;
+    if(foamDetail > 0.002)
+    {
+        float cell1 = abs(simplexNoise3d(vec3(worldXZ * 0.5, uTime * 0.08)));
+        float cell2 = abs(simplexNoise3d(vec3(worldXZ * 1.0 + 5.3, uTime * 0.12)));
+        cellular = mix(1.0, smoothstep(0.03, 0.20, cell1 * cell2), foamDetail);
+
+        // Layer 4 — fine spray wisps
+        spray = simplexNoise3d(vec3(stretchB + uTime * vec2(0.05, 0.02), uTime * 0.12));
+        spray = smoothstep(0.60, 0.92, spray) * 0.3 * foamDetail;
+    }
 
     float crest = vFoamFactor;
     float foam = crest * streak * cellular * 0.8;
@@ -140,8 +162,11 @@ float computeFoam()
 
 void main()
 {
-    vec3 viewDir = normalize(cameraPosition - vWorldPosition);
-    vec3 N = perturbNormal(normalize(vWorldNormal));
+    vec3 toCamera = cameraPosition - vWorldPosition;
+    float viewDistance = length(toCamera);
+    vec3 viewDir = toCamera / max(viewDistance, 1e-4);
+
+    vec3 N = perturbNormal(normalize(vWorldNormal), viewDistance);
     float NdotV = max(dot(N, viewDir), 0.001);
 
     // ── Fresnel: glancing angles mirror the sky, steep angles show the water ──
@@ -200,7 +225,7 @@ void main()
     specular += vec3(0.62, 0.70, 0.95) * uFlash * pow(NdotH, 60.0) * 0.85;
 
     // ── Foam ──
-    float foam = computeFoam();
+    float foam = computeFoam(viewDistance);
     float colorVariation = simplexNoise3d(vec3(vWorldPosition.xz * 0.6, uTime * 0.04)) * 0.05;
     vec3 foamColor = uFoamColor + colorVariation;
     float foamEdge = smoothstep(0.0, 0.20, foam);
@@ -211,8 +236,7 @@ void main()
     color = mix(color, foamColor, foamEdge * 0.55);
 
     // ── Distance haze, tying the water into the horizon ──
-    float dist = length(vWorldPosition - cameraPosition);
-    float fogFactor = 1.0 - exp(-dist * uFogDensity);
+    float fogFactor = 1.0 - exp(-viewDistance * uFogDensity);
     color = mix(color, uFogColor, fogFactor);
 
     gl_FragColor = vec4(color, 1.0);
