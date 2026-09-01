@@ -2,6 +2,8 @@ import * as THREE from 'three'
 import Experience from '../Experience.js'
 import planetVertexShader from '../Shaders/planet/vertex.glsl'
 import planetFragmentShader from '../Shaders/planet/fragment.glsl'
+import ringsVertexShader from '../Shaders/rings/vertex.glsl'
+import ringsFragmentShader from '../Shaders/rings/fragment.glsl'
 import { planet as planetConfig, colors } from '../config.js'
 
 // The companion world, hanging low over the sea.
@@ -22,9 +24,17 @@ export default class Planet
 
         this.parameters = { ...planetConfig }
 
+        this.group = new THREE.Group()
+
         this.setGeometry()
         this.setMaterial()
         this.setMesh()
+        this.setRings()
+        this.setMoons()
+        this.setTransform()
+
+        this.scene.add(this.group)
+
         this.setDebug()
     }
 
@@ -47,9 +57,13 @@ export default class Planet
                 uSunDirection: { value: this.world.sky.sunDirection },
                 uSunColor: { value: colors.sun },
                 uFogColor: { value: colors.fog },
+                uPoleColor: { value: colors.planetPole },
+                uStormColor: { value: colors.planetStorm },
+                uAtmosphereColor: { value: colors.planetAtmosphere },
                 uHazeAmount: { value: this.parameters.haze },
                 uTerminatorSoftness: { value: this.parameters.terminatorSoftness },
-                uAmbient: { value: this.parameters.ambient }
+                uAmbient: { value: this.parameters.ambient },
+                uBrightness: { value: this.parameters.brightness }
             }
         })
     }
@@ -58,17 +72,6 @@ export default class Planet
     {
         this.mesh = new THREE.Mesh(this.geometry, this.material)
 
-        // Sit it just inside the storm dome, low over the horizon
-        const azimuth = THREE.MathUtils.degToRad(this.parameters.azimuth)
-        const elevation = THREE.MathUtils.degToRad(this.parameters.elevation)
-        const distance = this.parameters.distance
-
-        this.mesh.position.set(
-            Math.sin(azimuth) * Math.cos(elevation) * distance,
-            Math.sin(elevation) * distance,
-            Math.cos(azimuth) * Math.cos(elevation) * distance
-        )
-
         // Tilt the pole, so the bands are not dead level with the horizon
         this.mesh.rotation.z = THREE.MathUtils.degToRad(this.parameters.tilt)
 
@@ -76,7 +79,101 @@ export default class Planet
         this.mesh.renderOrder = -1
         this.mesh.frustumCulled = false
 
-        this.scene.add(this.mesh)
+        this.group.add(this.mesh)
+    }
+
+    setRings()
+    {
+        const inner = this.parameters.radius * this.parameters.ringInner
+        const outer = this.parameters.radius * this.parameters.ringOuter
+
+        // A ring geometry's own UVs are awkward for radial banding, so the
+        // shader works from object-space radius instead
+        this.ringGeometry = new THREE.RingGeometry(inner, outer, 192, 1)
+
+        this.ringMaterial = new THREE.ShaderMaterial({
+            vertexShader: ringsVertexShader,
+            fragmentShader: ringsFragmentShader,
+            transparent: true,
+            side: THREE.DoubleSide,
+            depthWrite: false,
+            uniforms:
+            {
+                uTime: { value: 0 },
+                uInnerRadius: { value: inner },
+                uOuterRadius: { value: outer },
+                uPlanetRadius: { value: this.parameters.radius },
+                uRingColor: { value: colors.ringBright },
+                uRingColorAlt: { value: colors.ringDusty },
+                uSunDirection: { value: this.world.sky.sunDirection },
+                uSunColor: { value: colors.sun },
+                uFogColor: { value: colors.fog },
+                uHazeAmount: { value: this.parameters.haze },
+                uOpacity: { value: this.parameters.ringOpacity },
+                uPlanetCentre: { value: new THREE.Vector3() }
+            }
+        })
+
+        this.rings = new THREE.Mesh(this.ringGeometry, this.ringMaterial)
+
+        // Lay the annulus into the planet's equatorial plane, then tip it so
+        // we see it from slightly above rather than exactly edge-on
+        this.rings.rotation.x = -Math.PI * 0.5 + THREE.MathUtils.degToRad(this.parameters.ringTilt)
+        this.rings.rotation.z = THREE.MathUtils.degToRad(this.parameters.tilt)
+
+        this.rings.renderOrder = -1
+        this.rings.frustumCulled = false
+
+        this.group.add(this.rings)
+    }
+
+    // A couple of moons, purely for scale: a lone sphere in the sky has no
+    // size until something small sits next to it.
+    setMoons()
+    {
+        this.moonGeometry = new THREE.SphereGeometry(1, 24, 16)
+
+        this.moonMaterial = new THREE.MeshBasicMaterial({
+            color: colors.planetPole,
+            toneMapped: true
+        })
+
+        this.moons = []
+
+        for(const moon of this.parameters.moons)
+        {
+            const mesh = new THREE.Mesh(this.moonGeometry, this.moonMaterial)
+
+            mesh.scale.setScalar(this.parameters.radius * moon.size)
+            mesh.position.set(
+                this.parameters.radius * moon.x,
+                this.parameters.radius * moon.y,
+                this.parameters.radius * moon.z
+            )
+            mesh.renderOrder = -1
+            mesh.frustumCulled = false
+
+            this.moons.push(mesh)
+            this.group.add(mesh)
+        }
+    }
+
+    setTransform()
+    {
+        const azimuth = THREE.MathUtils.degToRad(this.parameters.azimuth)
+        const elevation = THREE.MathUtils.degToRad(this.parameters.elevation)
+        const distance = this.parameters.distance
+
+        this.group.position.set(
+            Math.sin(azimuth) * Math.cos(elevation) * distance,
+            Math.sin(elevation) * distance,
+            Math.cos(azimuth) * Math.cos(elevation) * distance
+        )
+
+        // The ring shader needs the planet centre in world space to cast
+        // the shadow; the group origin is exactly that.
+        if(this.ringMaterial)
+            this.ringMaterial.uniforms.uPlanetCentre.value.copy(this.group.position)
     }
 
     setDebug()
@@ -99,7 +196,11 @@ export default class Planet
         this.debugFolder
             .add(this.parameters, 'haze')
             .min(0).max(1).step(0.01)
-            .onChange((value) => { this.material.uniforms.uHazeAmount.value = value })
+            .onChange((value) =>
+            {
+                this.material.uniforms.uHazeAmount.value = value
+                this.ringMaterial.uniforms.uHazeAmount.value = value
+            })
 
         this.debugFolder
             .add(this.parameters, 'ambient')
@@ -111,34 +212,56 @@ export default class Planet
             .min(0.01).max(1).step(0.01)
             .onChange((value) => { this.material.uniforms.uTerminatorSoftness.value = value })
 
-        this.debugFolder.add(this.mesh, 'visible')
+        this.debugFolder
+            .add(this.parameters, 'brightness')
+            .min(0).max(4).step(0.01)
+            .onChange((value) => { this.material.uniforms.uBrightness.value = value })
+
+        this.debugFolder
+            .add(this.parameters, 'ringOpacity')
+            .min(0).max(1).step(0.01)
+            .onChange((value) => { this.ringMaterial.uniforms.uOpacity.value = value })
+
+        this.debugFolder
+            .add(this.parameters, 'ringTilt')
+            .min(-45).max(45).step(0.5)
+            .onChange((value) =>
+            {
+                this.rings.rotation.x = -Math.PI * 0.5 + THREE.MathUtils.degToRad(value)
+            })
+
+        this.debugFolder.add(this.group, 'visible')
 
         const colorFolder = this.debugFolder.addFolder('colors')
         colorFolder.addColor(colors, 'planetDark')
         colorFolder.addColor(colors, 'planetLight')
+        colorFolder.addColor(colors, 'planetPole')
+        colorFolder.addColor(colors, 'planetStorm')
+        colorFolder.addColor(colors, 'planetAtmosphere')
+        colorFolder.addColor(colors, 'ringBright')
+        colorFolder.addColor(colors, 'ringDusty')
     }
 
     updateTransform()
     {
-        const azimuth = THREE.MathUtils.degToRad(this.parameters.azimuth)
-        const elevation = THREE.MathUtils.degToRad(this.parameters.elevation)
-        const distance = this.parameters.distance
-
-        this.mesh.position.set(
-            Math.sin(azimuth) * Math.cos(elevation) * distance,
-            Math.sin(elevation) * distance,
-            Math.cos(azimuth) * Math.cos(elevation) * distance
-        )
+        this.setTransform()
     }
 
     update()
     {
-        this.material.uniforms.uTime.value = this.time.elapsed * 0.001
+        const elapsed = this.time.elapsed * 0.001
+
+        this.material.uniforms.uTime.value = elapsed
+        this.ringMaterial.uniforms.uTime.value = elapsed
     }
 
     destroy()
     {
         this.geometry.dispose()
         this.material.dispose()
+        this.ringGeometry.dispose()
+        this.ringMaterial.dispose()
+        this.moonGeometry.dispose()
+        this.moonMaterial.dispose()
     }
 }

@@ -1,8 +1,8 @@
 # Caustic
 
 A corrosive ocean on a dead world, in Three.js. Gerstner waves on the GPU, a
-churning storm ceiling with lightning that lights the whole scene, and a banded
-gas giant hanging low over the horizon.
+churning storm ceiling with lightning that lights the whole scene, and a ringed
+ice giant overhead casting its own cold track across the water.
 
 Branches: `main` is a Mediterranean sea, `acid-world` is this. The engine is
 shared — most of the difference is `config.js` and the palette.
@@ -42,12 +42,13 @@ src/Experience/
 │   ├── Sky.js             storm dome + lightning, owns the sun direction
 │   ├── Environment.js     renders the sky into a cubemap for reflections
 │   ├── Ocean.js           the wave mesh and its ShaderMaterial
-│   └── Planet.js          the companion gas giant on the horizon
+│   └── Planet.js          the companion ice giant, its rings and moons
 ├── Shaders/
 │   ├── includes/          gerstnerWave, simplexNoise3d, valueNoise3d, fresnel
 │   ├── ocean/             vertex + fragment
 │   ├── storm/             vertex + fragment
 │   ├── planet/            vertex + fragment
+│   ├── rings/             vertex + fragment
 │   └── grade/             vertex + fragment
 └── Utils/                 EventEmitter, Sizes, Time, Resources, Debug, Stats,
                         Quality
@@ -98,11 +99,30 @@ painted onto the sky rather than happening in the world.
 multi-octave sheared FBM rather than three.js's `Sky` object — there is no
 clear atmosphere here to scatter, just a permanent overcast deck.
 
-**The planet is placed by bearing, not by eye.** Its azimuth is offset from the
-sun's so the terminator falls across its face; sitting it on the same bearing
-as the sun shows only its night side. Limb darkening is measured against the
-real view direction — an object-space axis darkens a fixed hemisphere no matter
-where the camera is, which is a tempting shortcut and a wrong one.
+**The planet is cold on purpose.** The obvious choice for a gas giant is warm
+ochre banding, and it disappears: the storm and the sea are already brown and
+green, so an ochre planet sits in the same value range as its own backdrop and
+reads as a muddy lump. Cyan-white against acid green is a complementary pair,
+and it is the only clean thing in frame.
+
+**It is placed by bearing, not by eye.** Its azimuth is offset from the sun's
+so the terminator falls across its face; sitting it on the same bearing as the
+sun shows only the night side. Limb darkening is measured against the real view
+direction — an object-space axis darkens a fixed hemisphere no matter where the
+camera is, which is a tempting shortcut and a wrong one.
+
+**Aerial perspective on the planet is additive, not a mix.** Mixing toward the
+fog colour pulls the planet *down* toward the storm's value, which is exactly
+what stops it reading as the brightest thing in the sky.
+
+**The rings antialias themselves.** Their ringlet frequencies run far above the
+pixel rate near the ansae, which aliases into moire. `fwidth` gives the pixel's
+footprint in ring-radius, and each band fades out once its period drops below
+it — much cheaper than supersampling the annulus.
+
+**The planet lights the sea.** A second specular track, cold against the sun's
+warm one. Without it the planet reads as a matte painting hung behind the scene
+rather than a body in the same sky.
 
 ## License
 

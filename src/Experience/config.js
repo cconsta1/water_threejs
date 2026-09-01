@@ -49,7 +49,8 @@ export const ocean = {
     reflectionStrength: 0.34, // a dense murky liquid is a poor mirror
     fresnelF0: 0.021,
     timeScale: 0.9,
-    emissionStrength: 0.16 // faint chemiluminescence in the troughs
+    emissionStrength: 0.16, // faint chemiluminescence in the troughs
+    planetLightStrength: 0.52 // cold sheen the companion casts on the sea
 }
 
 // ─── Sun & storm ──────────────────────────────────────────────
@@ -75,32 +76,54 @@ export const colors = {
     scatter: new THREE.Color(0.40,  0.60,  0.09),  // acid glow through the crests
     emission:new THREE.Color(0.28,  0.52,  0.12),  // faint chemical luminescence
     foam:    new THREE.Color(0.86,  0.90,  0.60),  // dirty yellow scum
-    fog:     new THREE.Color(0.30,  0.29,  0.22),  // brown-grey corrosive haze
+    fog:     new THREE.Color(0.21,  0.205, 0.155), // brown-grey corrosive haze
     sun:     new THREE.Color(0.95,  0.86,  0.62),  // filtered, sickly warm
     skyTint: new THREE.Color(0.30,  0.26,  0.20),  // bruised brown-grey storm
-    cloudDark: new THREE.Color(0.055, 0.052, 0.048), // the thick cores
-    cloudLight:new THREE.Color(0.44,  0.41,  0.35),  // thin, backlit patches
+    cloudDark: new THREE.Color(0.030, 0.029, 0.026), // the thick cores
+    cloudLight:new THREE.Color(0.185, 0.175, 0.145), // thin, backlit patches
 
-    // The companion world: a cold rust-and-ochre gas giant
-    planetDark:  new THREE.Color(0.13,  0.065, 0.048),
-    planetLight: new THREE.Color(0.86,  0.56,  0.32)
+    // The companion world: a cold ice giant, chosen against the scene's
+    // green and brown rather than with it
+    planetDark:       new THREE.Color(0.20,  0.46,  0.66),
+    planetLight:      new THREE.Color(0.88,  0.97,  1.00),
+    planetPole:       new THREE.Color(0.62,  0.90,  0.95),
+    planetStorm:      new THREE.Color(0.95,  0.97,  1.00),
+    planetAtmosphere: new THREE.Color(0.38,  0.72,  1.00),
+    ringBright:       new THREE.Color(0.86,  0.93,  1.00),
+    ringDusty:        new THREE.Color(0.52,  0.60,  0.72)
 }
 
 // ─── Companion planet ─────────────────────────────────────────
-// A banded gas giant low over the horizon. Sits just inside the storm
-// dome so it reads as far off rather than as scenery in the scene.
+// A ringed ice giant, high in the sky. Deliberately cold and bright: the
+// rest of the scene is green and brown, so cyan-white is the one thing
+// in frame that can read as clean and distant.
 export const planet = {
-    radius: 1500,
+    radius: 1080,
     distance: 8200,
-    // The camera looks toward the sun at azimuth 158. Sitting the planet on
-    // that same bearing shows its night side, so it is offset far enough to
-    // catch the light across its face and still stay comfortably in frame.
-    azimuth: 132,
-    elevation: 4.2,           // degrees above the horizon — low, so it looms
-    tilt: 14,                 // pole tilt, so the bands are not level
-    haze: 0.30,               // how far it is pushed back into the storm haze
-    ambient: 0.06,            // night side, lit only by scattered light
-    terminatorSoftness: 0.34  // a thick atmosphere blurs the day/night edge
+    // The camera looks toward the sun at azimuth 158. Offsetting from that
+    // bearing puts the terminator across the face; sitting it on the same
+    // bearing would show only the night side.
+    azimuth: 128,
+    elevation: 14.5,          // degrees above the horizon — clear of the sea, clear of the frame edge
+    tilt: 17,                 // pole tilt, so the bands are not level
+    haze: 0.10,               // how far it is pushed back into the storm haze
+    ambient: 0.30,            // night side, lit only by scattered light
+    terminatorSoftness: 0.30, // a thick atmosphere blurs the day/night edge
+    // ACES tone mapping compresses hard above 1.0, so pushing this much
+    // further stops making a difference — the band albedo is the real lever.
+    brightness: 3.4,
+
+    ringInner: 1.42,          // multiples of the planet radius
+    ringOuter: 2.55,
+    ringTilt: 13,             // degrees off edge-on, so the ellipse opens up
+    ringOpacity: 0.88,
+
+    // Offsets in multiples of the planet radius. Two is enough to give the
+    // planet a sense of scale without turning into clutter.
+    moons: [
+        { x:  2.95, y:  0.62, z: -0.4, size: 0.052 },
+        { x: -2.35, y: -0.30, z:  0.5, size: 0.034 }
+    ]
 }
 
 // ─── Storm ────────────────────────────────────────────────────

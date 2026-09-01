@@ -13,6 +13,9 @@ uniform float uFresnelF0;
 uniform vec3 uEmissionColor;
 uniform float uEmissionStrength;
 uniform float uFlash;
+uniform vec3 uPlanetDirection;
+uniform vec3 uPlanetLight;
+uniform float uPlanetLightStrength;
 uniform samplerCube uEnvMap;
 uniform vec3 uDeepColor;
 uniform vec3 uShallowColor;
@@ -223,6 +226,17 @@ void main()
 
     // Lightning glints hard off a wet choppy surface
     specular += vec3(0.62, 0.70, 0.95) * uFlash * pow(NdotH, 60.0) * 0.85;
+
+    // ── Planetlight ──
+    // The companion is large and bright enough to cast its own cold sheen
+    // across the sea. Without this it reads as a matte painting behind the
+    // scene rather than a body in the same sky.
+    vec3 planetHalf = normalize(uPlanetDirection + viewDir);
+    float planetNdotH = max(dot(N, planetHalf), 0.0);
+    float planetDiffuse = max(dot(N, uPlanetDirection), 0.0);
+
+    specular += uPlanetLight * uPlanetLightStrength *
+        (pow(planetNdotH, 200.0) * 1.6 + pow(planetNdotH, 26.0) * 0.22 + planetDiffuse * 0.05);
 
     // ── Foam ──
     float foam = computeFoam(viewDistance);

@@ -60,9 +60,11 @@ void main()
     // ── Shade the deck: bright where thin, near-black in the thick cores ──
     vec3 cloud = mix(uCloudDark, uCloudLight, density);
 
-    // A weak, diffuse sun smear — never a disc, it is always behind cloud
-    float sunAmount = pow(max(dot(dir, normalize(uSunDirection)), 0.0), 5.0);
-    cloud += uSunColor * sunAmount * 0.30 * (0.35 + density * 0.65);
+    // A weak, diffuse sun smear — never a disc, it is always behind cloud.
+    // Kept tight and dim on purpose: a broad exponent here spreads a bright
+    // wash across most of the sky, which drowns anything else in it.
+    float sunAmount = pow(max(dot(dir, normalize(uSunDirection)), 0.0), 22.0);
+    cloud += uSunColor * sunAmount * 0.16 * (0.35 + density * 0.65);
 
     // ── Lightning ──
     // Lights the cloud from inside: brightest near the strike, and only

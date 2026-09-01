@@ -52,6 +52,9 @@ export default class Ocean
                 uEmissionColor: { value: colors.emission },
                 uEmissionStrength: { value: this.parameters.emissionStrength },
                 uFlash: { value: 0 },
+                uPlanetDirection: { value: new THREE.Vector3(0, 1, 0) },
+                uPlanetLight: { value: colors.planetAtmosphere },
+                uPlanetLightStrength: { value: this.parameters.planetLightStrength },
                 uEnvMap: { value: this.world.environment.texture },
 
                 uDeepColor: { value: colors.deep },
@@ -104,6 +107,7 @@ export default class Ocean
         bindUniform('starIntensity', 'uStarIntensity', 0, 4, 0.01)
         bindUniform('fresnelF0', 'uFresnelF0', 0, 0.1, 0.001)
         bindUniform('emissionStrength', 'uEmissionStrength', 0, 2, 0.01)
+        bindUniform('planetLightStrength', 'uPlanetLightStrength', 0, 3, 0.01)
         bindUniform('fogDensity', 'uFogDensity', 0, 0.002, 0.00001)
         bindUniform('depthFalloff', 'uDepthFalloff', 0.1, 6, 0.01)
         bindUniform('reflectionStrength', 'uReflectionStrength', 0, 1.5, 0.01)
@@ -124,5 +128,13 @@ export default class Ocean
 
         // Lightning has to reach the liquid too, or strikes look painted on
         this.material.uniforms.uFlash.value = this.world.sky.flash
+
+        // Point the planetlight at wherever the companion actually sits
+        if(this.world.planet)
+        {
+            this.material.uniforms.uPlanetDirection.value
+                .copy(this.world.planet.group.position)
+                .normalize()
+        }
     }
 }
