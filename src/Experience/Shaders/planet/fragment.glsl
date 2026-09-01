@@ -23,6 +23,10 @@ uniform float uHazeAmount;
 uniform float uTerminatorSoftness;
 uniform float uAmbient;
 uniform float uBrightness;
+uniform vec3 uPlanetCentre;
+uniform vec3 uRingPlaneNormal;
+uniform float uRingInner;
+uniform float uRingOuter;
 
 varying vec3 vObjectNormal;
 varying vec3 vWorldPosition;
@@ -37,8 +41,10 @@ void main()
     vec3 objectN = normalize(vObjectNormal);
     vec3 N = normalize(vWorldNormal);
 
+    // Everything below is driven from the direction vector rather than a
+    // latitude/longitude pair: atan() is discontinuous at +/-PI, and any
+    // noise sampled through it tears along that meridian.
     float latitude = objectN.y;
-    float longitude = atan(objectN.z, objectN.x);
 
     // ── Banding ──
     // Zonal flow: each band is dragged along longitude at its own rate, so
@@ -46,9 +52,9 @@ void main()
     float drift = uTime * 0.010;
     float zonalShear = sin(latitude * 9.0) * drift * 2.4;
     float shearNoise = simplexFbm(vec3(
-        longitude * 0.85 + zonalShear,
+        objectN.x * 1.4 + zonalShear * 0.3,
         latitude * 3.2,
-        drift * 0.4
+        objectN.z * 1.4 + drift * 0.4
     )) * 0.14;
 
     float bandCoord = latitude + shearNoise;
@@ -58,46 +64,65 @@ void main()
         sin(bandCoord * 27.0 + 1.7) * 0.26 +
         sin(bandCoord * 47.0 + 3.1) * 0.13;
 
-    // Turbulence along the belt edges, curled by the zonal flow
-    bands += simplexFbm(vec3(
-        longitude * 1.9 + zonalShear * 1.6,
+    // Turbulence along the belt edges, curled by the zonal flow. Sampled
+    // from the direction vector so it is continuous across the +/-PI seam
+    // that a raw longitude would tear along.
+    vec3 turbulenceCoord = vec3(
+        objectN.x * 3.0 + zonalShear * 0.5,
         latitude * 11.0,
-        drift * 0.7
-    )) * 0.62;
+        objectN.z * 3.0 + drift * 0.7
+    );
+    bands += simplexFbm(turbulenceCoord) * 0.62;
 
     float bandMix = smoothstep(-0.55, 0.55, bands);
     vec3 albedo = mix(uBandDark, uBandLight, bandMix);
 
     // Fine cirrus streaks pulled out along the flow
     float cirrus = simplexFbm(vec3(
-        longitude * 4.5 + zonalShear * 3.0,
+        objectN.x * 7.0 + zonalShear * 0.9,
         latitude * 26.0,
-        drift
+        objectN.z * 7.0 + drift
     ));
     albedo = mix(albedo, uBandLight, smoothstep(0.25, 0.75, cirrus) * 0.30);
 
     // ── Great storm ──
-    // An oval vortex in the southern hemisphere, stretched along longitude
-    // the way a real anticyclone is
-    vec2 stormCentre = vec2(-1.15, -0.30);
-    vec2 stormDelta = vec2(longitude - stormCentre.x, (latitude - stormCentre.y) * 2.6);
+    // Positioned by direction vector rather than by lat/long. Wrapping a
+    // longitude difference with mod() makes the noise coordinate jump at the
+    // seam, which tears the storm into rectangular blocks.
+    vec3 stormAxis = normalize(vec3(-0.55, -0.28, 0.79));
+    float towardStorm = dot(objectN, stormAxis);
 
-    // Wrap longitude so the storm does not tear at the +/-PI seam
-    stormDelta.x = mod(stormDelta.x + 3.14159265, 6.2831853) - 3.14159265;
+    // Squash along the polar axis so the oval is stretched zonally
+    vec3 offsetFromStorm = objectN - stormAxis * towardStorm;
+    float stormDistance = length(vec3(offsetFromStorm.x, offsetFromStorm.y * 2.4, offsetFromStorm.z));
+    stormDistance = stormDistance / 0.40 + max(0.0, -towardStorm) * 4.0;
 
-    float stormDistance = length(stormDelta / vec2(0.62, 0.62));
+    float storm = 1.0 - smoothstep(0.55, 1.05, stormDistance);
 
-    // Swirl the storm's interior
-    float stormAngle = atan(stormDelta.y, stormDelta.x) + uTime * 0.05 / max(stormDistance, 0.25);
-    float stormSwirl = simplexFbm(vec3(cos(stormAngle) * 2.0, sin(stormAngle) * 2.0, stormDistance * 3.0));
+    if(storm > 0.001)
+    {
+        // Swirl the interior around the storm's own axis
+        vec3 swirlBasis = normalize(cross(stormAxis, vec3(0.0, 1.0, 0.0)));
+        float swirlAngle = atan(
+            dot(offsetFromStorm, cross(stormAxis, swirlBasis)),
+            dot(offsetFromStorm, swirlBasis)
+        ) + uTime * 0.06 / max(stormDistance, 0.30);
 
-    float storm = (1.0 - smoothstep(0.55, 1.0, stormDistance)) * (0.6 + 0.4 * stormSwirl);
-    albedo = mix(albedo, uStormColor, clamp(storm, 0.0, 1.0) * 0.85);
+        float stormSwirl = simplexFbm(vec3(
+            cos(swirlAngle) * 2.2,
+            sin(swirlAngle) * 2.2,
+            stormDistance * 3.2
+        ));
+
+        albedo = mix(albedo, uStormColor, clamp(storm * (0.55 + 0.45 * stormSwirl), 0.0, 1.0) * 0.9);
+    }
 
     // ── Polar vortex ──
     // Cold, bright, and slightly greener than the belts
     float polar = smoothstep(0.58, 0.95, abs(latitude));
-    float polarTexture = simplexFbm(vec3(longitude * 2.2, latitude * 14.0, drift * 1.3)) * 0.5 + 0.5;
+    float polarTexture = simplexFbm(vec3(
+        objectN.x * 3.6, latitude * 14.0, objectN.z * 3.6 + drift * 1.3
+    )) * 0.5 + 0.5;
     albedo = mix(albedo, uPoleColor * (0.75 + 0.45 * polarTexture), polar * 0.80);
 
     // Slightly brighter equatorial zone, which reads as rotation
@@ -127,6 +152,42 @@ void main()
     // world with air rather than a painted ball.
     float rim = pow(1.0 - facing, 2.6);
     color += uAtmosphereColor * rim * (0.35 + 0.85 * smoothstep(-0.5, 0.6, lambert));
+
+    // ── Ring shadow on the planet ──
+    // Trace from this point toward the sun and see where it crosses the ring
+    // plane; if that crossing lands between the ring radii, it is shaded.
+    // This is the detail that makes the rings feel physically present.
+    {
+        vec3 toSun = normalize(uSunDirection);
+        float denominator = dot(uRingPlaneNormal, toSun);
+
+        if(abs(denominator) > 1e-4)
+        {
+            // vWorldPosition relative to the planet centre
+            vec3 local = vWorldPosition - uPlanetCentre;
+            float t = -dot(uRingPlaneNormal, local) / denominator;
+
+            if(t > 0.0)
+            {
+                vec3 hit = local + toSun * t;
+                float hitRadius = length(hit);
+
+                if(hitRadius > uRingInner && hitRadius < uRingOuter)
+                {
+                    float band = (hitRadius - uRingInner) / (uRingOuter - uRingInner);
+
+                    // Match the density profile the ring shader draws
+                    float occlusion = 0.62;
+                    occlusion *= smoothstep(0.02, 0.07, band);
+                    occlusion *= 1.0 - smoothstep(0.93, 1.0, band);
+                    occlusion *= 1.0 - 0.92 * exp(-pow((band - 0.42) / 0.035, 2.0));
+                    occlusion *= 1.0 - 0.72 * exp(-pow((band - 0.63) / 0.022, 2.0));
+
+                    color *= 1.0 - clamp(occlusion, 0.0, 1.0) * dayNight;
+                }
+            }
+        }
+    }
 
     // ── Aerial perspective ──
     // Additive rather than a mix toward the fog colour: mixing pulls the

@@ -56,7 +56,8 @@ export default class Sky
         })
 
         this.mesh = new THREE.Mesh(this.geometry, this.material)
-        this.mesh.renderOrder = -2
+        // First of everything: the dome is the backdrop the rest draws onto
+        this.mesh.renderOrder = -10
         this.scene.add(this.mesh)
     }
 

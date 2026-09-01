@@ -20,6 +20,7 @@ uniform vec3 uFogColor;
 uniform float uHazeAmount;
 uniform float uOpacity;
 uniform vec3 uPlanetCentre;
+uniform float uBrightness;
 
 varying vec3 vWorldPosition;
 varying vec3 vObjectPosition;
@@ -75,6 +76,15 @@ void main()
     // Icy ringlets are slightly bluer than the dusty ones
     vec3 color = mix(uRingColorAlt, uRingColor, smoothstep(0.3, 0.75, grain * 0.5 + 0.5));
 
+    // ── Forward scattering ──
+    // Ring particles are ice. Looking through them toward the light they
+    // glow far brighter than they do lit from behind the viewer, which is
+    // most of what gives real rings their luminous quality.
+    vec3 viewDir = normalize(cameraPosition - vWorldPosition);
+    float forward = max(dot(-viewDir, normalize(uSunDirection)), 0.0);
+    float scatter = pow(forward, 3.5);
+    color *= 1.0 + scatter * 0.55;
+
     // ── Planet shadow ──
     // Project this point onto the plane through the planet centre that is
     // perpendicular to the sunlight. Inside the planet's radius there, the
@@ -96,10 +106,15 @@ void main()
 
     color *= mix(0.14, 1.0, shadow);
 
-    // Light the ring particles; they scatter brightly when near edge-on
-    color *= uSunColor * 1.15;
+    color *= uSunColor * uBrightness;
 
-    color = mix(color, uFogColor, uHazeAmount);
+    // Additive aerial perspective, for the same reason as on the planet:
+    // mixing toward the fog colour drags the rings down to the storm's value.
+    color += uFogColor * uHazeAmount;
 
-    gl_FragColor = vec4(color, density * uOpacity);
+    // Opacity rises with density, so the bright ringlets read as solid while
+    // the gaps stay genuinely open
+    float alpha = clamp(density * uOpacity * (0.55 + 0.75 * density), 0.0, 1.0);
+
+    gl_FragColor = vec4(color, alpha);
 }

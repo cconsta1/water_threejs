@@ -48,7 +48,11 @@ export default class Planet
         this.material = new THREE.ShaderMaterial({
             vertexShader: planetVertexShader,
             fragmentShader: planetFragmentShader,
-            depthWrite: false,
+            // Opaque, and it must write depth: the rings are transparent and
+            // pass behind the disc, so without a depth buffer to test against
+            // they draw straight across the planet's face.
+            depthWrite: true,
+            depthTest: true,
             uniforms:
             {
                 uTime: { value: 0 },
@@ -63,7 +67,11 @@ export default class Planet
                 uHazeAmount: { value: this.parameters.haze },
                 uTerminatorSoftness: { value: this.parameters.terminatorSoftness },
                 uAmbient: { value: this.parameters.ambient },
-                uBrightness: { value: this.parameters.brightness }
+                uBrightness: { value: this.parameters.brightness },
+                uPlanetCentre: { value: new THREE.Vector3() },
+                uRingPlaneNormal: { value: new THREE.Vector3(0, 1, 0) },
+                uRingInner: { value: this.parameters.radius * this.parameters.ringInner },
+                uRingOuter: { value: this.parameters.radius * this.parameters.ringOuter }
             }
         })
     }
@@ -75,8 +83,8 @@ export default class Planet
         // Tilt the pole, so the bands are not dead level with the horizon
         this.mesh.rotation.z = THREE.MathUtils.degToRad(this.parameters.tilt)
 
-        // Draw after the storm dome but before the sea
-        this.mesh.renderOrder = -1
+        // Draw after the storm dome, and before the rings that test against it
+        this.mesh.renderOrder = -3
         this.mesh.frustumCulled = false
 
         this.group.add(this.mesh)
@@ -97,6 +105,7 @@ export default class Planet
             transparent: true,
             side: THREE.DoubleSide,
             depthWrite: false,
+            depthTest: true,
             uniforms:
             {
                 uTime: { value: 0 },
@@ -110,6 +119,7 @@ export default class Planet
                 uFogColor: { value: colors.fog },
                 uHazeAmount: { value: this.parameters.haze },
                 uOpacity: { value: this.parameters.ringOpacity },
+                uBrightness: { value: this.parameters.ringBrightness },
                 uPlanetCentre: { value: new THREE.Vector3() }
             }
         })
@@ -121,10 +131,21 @@ export default class Planet
         this.rings.rotation.x = -Math.PI * 0.5 + THREE.MathUtils.degToRad(this.parameters.ringTilt)
         this.rings.rotation.z = THREE.MathUtils.degToRad(this.parameters.tilt)
 
+        // After the planet, so the depth test can hide the far half
         this.rings.renderOrder = -1
         this.rings.frustumCulled = false
 
         this.group.add(this.rings)
+
+        // Hand the planet shader the ring plane, so it can shadow itself.
+        // Taken from the mesh's own orientation rather than re-deriving the
+        // rotation, so the two can never drift apart.
+        this.rings.updateMatrixWorld(true)
+        this.ringPlaneNormal = new THREE.Vector3(0, 0, 1)
+            .transformDirection(this.rings.matrixWorld)
+            .normalize()
+
+        this.material.uniforms.uRingPlaneNormal.value.copy(this.ringPlaneNormal)
     }
 
     // A couple of moons, purely for scale: a lone sphere in the sky has no
@@ -150,7 +171,7 @@ export default class Planet
                 this.parameters.radius * moon.y,
                 this.parameters.radius * moon.z
             )
-            mesh.renderOrder = -1
+            mesh.renderOrder = -2
             mesh.frustumCulled = false
 
             this.moons.push(mesh)
@@ -170,8 +191,10 @@ export default class Planet
             Math.cos(azimuth) * Math.cos(elevation) * distance
         )
 
-        // The ring shader needs the planet centre in world space to cast
-        // the shadow; the group origin is exactly that.
+        // Both shaders need the planet centre in world space to cast their
+        // shadows; the group origin is exactly that.
+        this.material.uniforms.uPlanetCentre.value.copy(this.group.position)
+
         if(this.ringMaterial)
             this.ringMaterial.uniforms.uPlanetCentre.value.copy(this.group.position)
     }
@@ -218,6 +241,11 @@ export default class Planet
             .onChange((value) => { this.material.uniforms.uBrightness.value = value })
 
         this.debugFolder
+            .add(this.parameters, 'ringBrightness')
+            .min(0).max(6).step(0.01)
+            .onChange((value) => { this.ringMaterial.uniforms.uBrightness.value = value })
+
+        this.debugFolder
             .add(this.parameters, 'ringOpacity')
             .min(0).max(1).step(0.01)
             .onChange((value) => { this.ringMaterial.uniforms.uOpacity.value = value })
@@ -228,6 +256,14 @@ export default class Planet
             .onChange((value) =>
             {
                 this.rings.rotation.x = -Math.PI * 0.5 + THREE.MathUtils.degToRad(value)
+                this.rings.updateMatrixWorld(true)
+
+                this.ringPlaneNormal
+                    .set(0, 0, 1)
+                    .transformDirection(this.rings.matrixWorld)
+                    .normalize()
+
+                this.material.uniforms.uRingPlaneNormal.value.copy(this.ringPlaneNormal)
             })
 
         this.debugFolder.add(this.group, 'visible')

@@ -115,6 +115,26 @@ camera is, which is a tempting shortcut and a wrong one.
 fog colour pulls the planet *down* toward the storm's value, which is exactly
 what stops it reading as the brightest thing in the sky.
 
+**The planet writes depth; the rings do not.** The planet is opaque, so it
+writes to the depth buffer and the transparent rings test against it — that is
+what hides the far half of the annulus behind the disc. With the planet on
+`depthWrite: false` the rings drew straight across its face, which read as the
+whole thing being made of glass. Render order runs storm dome (-10), planet
+(-3), moons (-2), rings (-1), sea (0).
+
+**The ring tilt was chosen by measurement, not taste.** The rings shadow the
+planet only where the sun crosses their plane steeply enough; at the original
+13 degrees the sun was nearly coplanar and the shadow missed the disc
+entirely. Sweeping the tilt against the fraction of the lit face that falls in
+shadow peaks around 35-45 degrees, so it sits at 35 — a real shadow band, and
+an ellipse that still looks elegant rather than a wide open disc.
+
+**Nothing on the planet is sampled through longitude.** `atan(z, x)` is
+discontinuous at the antimeridian, and every noise field fed through it tore
+along that line — the great storm most visibly, into hard rectangular blocks.
+All of it is driven from the direction vector instead, which is continuous
+over the whole sphere.
+
 **The rings antialias themselves.** Their ringlet frequencies run far above the
 pixel rate near the ansae, which aliases into moire. `fwidth` gives the pixel's
 footprint in ring-radius, and each band fades out once its period drops below

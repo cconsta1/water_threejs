@@ -106,17 +106,24 @@ export const planet = {
     azimuth: 128,
     elevation: 14.5,          // degrees above the horizon — clear of the sea, clear of the frame edge
     tilt: 17,                 // pole tilt, so the bands are not level
-    haze: 0.10,               // how far it is pushed back into the storm haze
+    haze: 0.055,              // how far it is pushed back into the storm haze
     ambient: 0.30,            // night side, lit only by scattered light
-    terminatorSoftness: 0.30, // a thick atmosphere blurs the day/night edge
+    terminatorSoftness: 0.17, // a thick atmosphere blurs the day/night edge
     // ACES tone mapping compresses hard above 1.0, so pushing this much
     // further stops making a difference — the band albedo is the real lever.
     brightness: 3.4,
 
     ringInner: 1.42,          // multiples of the planet radius
     ringOuter: 2.55,
-    ringTilt: 13,             // degrees off edge-on, so the ellipse opens up
-    ringOpacity: 0.88,
+    // Tilted enough that the ellipse opens up AND the sun crosses the ring
+    // plane at a real angle: near-coplanar sun means the ring shadow misses
+    // the planet entirely, which is physically right but visually wasted.
+    // Swept numerically: at this tilt the sun crosses the ring plane steeply
+    // enough to lay a real shadow band across roughly a third of the lit
+    // face, while the ellipse stays elegant rather than a wide open disc.
+    ringTilt: 35,
+    ringOpacity: 0.96,
+    ringBrightness: 2.2,      // rings have to hold up against a bright planet
 
     // Offsets in multiples of the planet radius. Two is enough to give the
     // planet a sense of scale without turning into clutter.
