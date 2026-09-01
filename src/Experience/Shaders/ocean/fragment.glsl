@@ -9,6 +9,10 @@ precision highp float;
 uniform float uTime;
 uniform vec3 uSunDirection;
 uniform vec3 uSunColor;
+uniform float uFresnelF0;
+uniform vec3 uEmissionColor;
+uniform float uEmissionStrength;
+uniform float uFlash;
 uniform samplerCube uEnvMap;
 uniform vec3 uDeepColor;
 uniform vec3 uShallowColor;
@@ -20,7 +24,7 @@ uniform float uDepthFalloff;
 uniform float uReflectionStrength;
 uniform float uRippleStrength;
 uniform float uFoamAmount;
-uniform float uSunIntensity;
+uniform float uStarIntensity;
 
 varying vec3 vWorldPosition;
 varying vec3 vWorldNormal;
@@ -141,7 +145,7 @@ void main()
     float NdotV = max(dot(N, viewDir), 0.001);
 
     // ── Fresnel: glancing angles mirror the sky, steep angles show the water ──
-    float fresnel = fresnelSchlick(NdotV, 0.02);
+    float fresnel = fresnelSchlick(NdotV, uFresnelF0);
 
     // ── Sky reflection ──
     vec3 reflectDir = reflect(-viewDir, N);
@@ -153,23 +157,47 @@ void main()
     float depthFactor = pow(NdotV, uDepthFalloff);
     vec3 waterColor = mix(uDeepColor, uShallowColor, depthFactor);
 
-    // ── Subsurface scattering: sunlight glowing through the wave backs ──
-    vec3 sssDir = normalize(uSunDirection + N * 0.6);
-    float sssDot = pow(max(dot(viewDir, -sssDir), 0.0), 4.0);
-    float sssHeight = clamp(vHeight / 3.0, 0.0, 1.0);
-    vec3 scatter = uScatterColor * sssDot * sssHeight * 1.15;
+    // Large-scale concentration drift: an industrial-looking liquid is never
+    // uniform, and without this the surface reads as flat green paint.
+    float concentration = simplexFbm(vec3(vWorldPosition.xz * 0.0045, uTime * 0.02));
+    waterColor *= mix(0.55, 1.30, concentration * 0.5 + 0.5);
 
-    // A touch of broad scatter keeps the crests glowing without milking
-    // out the grazing distance, where the fog already takes over.
-    scatter += uScatterColor * pow(max(dot(N, vec3(0.0, 1.0, 0.0)), 0.0), 3.0) * 0.05;
+    // Slicks of a denser, browner phase pooling on the surface
+    float slick = smoothstep(0.18, 0.62,
+        simplexFbm(vec3(vWorldPosition.xz * 0.011 + uTime * 0.012, uTime * 0.03)));
+    waterColor = mix(waterColor, waterColor * vec3(0.72, 0.62, 0.34), slick * 0.55);
+
+    // ── Scatter ──
+    // A dense absorbing liquid scatters strongly right at the surface rather
+    // than glowing through from depth, so this is driven by the surface
+    // curvature far more than by any path length through the medium.
+    vec3 sssDir = normalize(uSunDirection + N * 0.6);
+    float sssDot = pow(max(dot(viewDir, -sssDir), 0.0), 3.0);
+    float sssHeight = clamp(vHeight / 3.0, 0.0, 1.0);
+    vec3 scatter = uScatterColor * sssDot * sssHeight * 0.9;
+
+    // Broad upward scatter — the acid glow reads across the whole surface
+    scatter += uScatterColor * pow(max(dot(N, vec3(0.0, 1.0, 0.0)), 0.0), 2.0) * 0.30;
+
+    // ── Chemiluminescence ──
+    // Faint self-emission pooling in the troughs, where the liquid is deepest.
+    // This is what keeps the sea readable under a sunless overcast.
+    float troughs = 1.0 - smoothstep(-1.6, 2.2, vHeight);
+    float glowNoise = simplexFbm(vec3(vWorldPosition.xz * 0.028, uTime * 0.10)) * 0.5 + 0.5;
+    scatter += uEmissionColor * uEmissionStrength * troughs * glowNoise;
 
     // ── Specular sun glints: three lobes for scattered micro-sparkle ──
     vec3 halfVec = normalize(uSunDirection + viewDir);
     float NdotH = max(dot(N, halfVec), 0.0);
-    float specSharp  = pow(NdotH, 700.0) * 4.5;   // tight sun disc
-    float specMedium = pow(NdotH, 160.0) * 0.55;  // medium scatter
-    float specBroad  = pow(NdotH, 40.0)  * 0.12;  // wide ambient sheen
-    vec3 specular = uSunColor * (specSharp + specMedium + specBroad) * uSunIntensity;
+    // Overcast: no sun disc to speak of, so the sharp lobe is dropped almost
+    // entirely and the broad sheen from the cloud deck does the work.
+    float specSharp  = pow(NdotH, 400.0) * 0.9;
+    float specMedium = pow(NdotH, 90.0)  * 0.45;
+    float specBroad  = pow(NdotH, 18.0)  * 0.30;
+    vec3 specular = uSunColor * (specSharp + specMedium + specBroad) * uStarIntensity;
+
+    // Lightning glints hard off a wet choppy surface
+    specular += vec3(0.62, 0.70, 0.95) * uFlash * pow(NdotH, 60.0) * 0.85;
 
     // ── Foam ──
     float foam = computeFoam();

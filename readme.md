@@ -1,8 +1,11 @@
-# Cyprus Sea
+# Caustic
 
-Real-time ocean surface simulation in Three.js — Gerstner waves on the GPU,
-Fresnel sky reflection, subsurface scattering and procedural foam, tuned for
-the bright sun and blue water of Cyprus.
+A corrosive ocean on a dead world, in Three.js. Gerstner waves on the GPU,
+a churning storm ceiling with lightning that lights the scene, and eroded
+stone arches as the only things still standing above the waterline.
+
+Branches: `main` is a Mediterranean sea, `acid-world` is this. The engine is
+shared — most of the difference is `config.js` and the palette.
 
 ## Setup
 Download [Node.js](https://nodejs.org/en/download/).
@@ -36,14 +39,18 @@ src/Experience/
 │   └── GradePass.js       final saturation / vignette pass
 ├── World/
 │   ├── World.js           builds the world once resources are ready
-│   ├── Sky.js             Preetham sky, owns the sun direction
+│   ├── Sky.js             storm dome + lightning, owns the sun direction
 │   ├── Environment.js     renders the sky into a cubemap for reflections
-│   └── Ocean.js           the wave mesh and its ShaderMaterial
+│   ├── Ocean.js           the wave mesh and its ShaderMaterial
+│   └── Islands.js         procedurally eroded arches, stacks and mesas
 ├── Shaders/
 │   ├── includes/          gerstnerWave, simplexNoise3d, valueNoise3d, fresnel
 │   ├── ocean/             vertex + fragment
+│   ├── storm/             vertex + fragment
+│   ├── rock/              vertex + fragment
 │   └── grade/             vertex + fragment
-└── Utils/                 EventEmitter, Sizes, Time, Resources, Debug, Stats
+└── Utils/                 EventEmitter, Sizes, Time, Resources, Debug, Stats,
+                        Quality
 ```
 
 Shaders are separate `.glsl` files, loaded through `vite-plugin-glsl`, which
@@ -61,9 +68,28 @@ also resolves the `#include` directives that share the noise functions.
    builds the foam.
 3. **Post** — bloom on the sun glints, then the grade pass.
 
-## Note on the colour
+## Performance
 
-The Preetham sky model is physically pale and desaturated. `Sky.setTint()`
-patches its fragment shader through `onBeforeCompile` rather than grading in
-post, so the environment cubemap picks the tint up too — otherwise the water
-would reflect a grey sky while the sky itself looked blue.
+`Utils/Quality.js` sizes the frame to a megapixel budget rather than trusting
+`devicePixelRatio`. The ocean fragment shader runs several octaves of simplex
+noise per pixel, so cost scales directly with the pixel count: on a 3024x1964
+Retina panel at `devicePixelRatio` 2 the naive path renders a 5.9 megapixel
+frame and drops to 36fps. Budgeting the frame to 2.6 megapixels — and the mesh
+to 288 segments with it — puts the same display back at 72fps with no visible
+softening. The budget is re-derived on resize, so moving the window between
+displays re-tunes it.
+
+## Notes
+
+**Lightning is one source, three consumers.** `Sky` owns the flash value and
+its decay; `Ocean` and `Islands` both read it each frame. Lighting only the
+clouds makes strikes look painted onto the sky rather than happening in the
+world.
+
+**The arches are primitives, eroded.** An arch is a half-torus, a stack is a
+tapered cylinder, and both get the same noise displacement pass, scaled by
+height so the base stays broad while the crown is eaten away. The layout uses
+a seeded PRNG so the scene is identical on every reload, and any formation
+landing within `cameraClearance` of the camera is rejected — placing by
+distance from the origin is not enough when the camera itself sits well
+off-centre.

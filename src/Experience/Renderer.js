@@ -16,6 +16,7 @@ export default class Renderer
         this.sizes = this.experience.sizes
         this.scene = this.experience.scene
         this.camera = this.experience.camera
+        this.quality = this.experience.quality
 
         this.setInstance()
         this.setComposer()
@@ -33,7 +34,7 @@ export default class Renderer
         this.instance.outputColorSpace = THREE.SRGBColorSpace
         this.instance.setClearColor(rendererConfig.clearColor)
         this.instance.setSize(this.sizes.width, this.sizes.height)
-        this.instance.setPixelRatio(this.sizes.pixelRatio)
+        this.instance.setPixelRatio(this.quality.pixelRatio)
     }
 
     setComposer()
@@ -54,7 +55,7 @@ export default class Renderer
         this.renderTarget = renderTarget
         this.composer = new EffectComposer(this.instance, renderTarget)
         this.composer.setSize(this.sizes.width, this.sizes.height)
-        this.composer.setPixelRatio(this.sizes.pixelRatio)
+        this.composer.setPixelRatio(this.quality.pixelRatio)
 
         this.composer.addPass(new RenderPass(this.scene, this.camera.instance))
 
@@ -81,11 +82,14 @@ export default class Renderer
 
     resize()
     {
+        // Re-derive the budget: the window may have moved to another display
+        this.quality.evaluate()
+
         this.instance.setSize(this.sizes.width, this.sizes.height)
-        this.instance.setPixelRatio(this.sizes.pixelRatio)
+        this.instance.setPixelRatio(this.quality.pixelRatio)
 
         this.composer.setSize(this.sizes.width, this.sizes.height)
-        this.composer.setPixelRatio(this.sizes.pixelRatio)
+        this.composer.setPixelRatio(this.quality.pixelRatio)
 
         this.renderTarget.depthTexture.image.width = this.sizes.width * this.sizes.pixelRatio
         this.renderTarget.depthTexture.image.height = this.sizes.height * this.sizes.pixelRatio

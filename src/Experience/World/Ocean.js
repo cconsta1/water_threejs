@@ -13,6 +13,7 @@ export default class Ocean
         this.time = this.experience.time
         this.debug = this.experience.debug
         this.world = this.experience.world
+        this.quality = this.experience.quality
 
         this.parameters = { ...oceanConfig }
 
@@ -27,8 +28,8 @@ export default class Ocean
         this.geometry = new THREE.PlaneGeometry(
             this.parameters.size,
             this.parameters.size,
-            this.parameters.segments,
-            this.parameters.segments
+            this.quality.oceanSegments,
+            this.quality.oceanSegments
         )
         this.geometry.rotateX(-Math.PI * 0.5)
     }
@@ -46,7 +47,11 @@ export default class Ocean
 
                 uSunDirection: { value: this.world.sky.sunDirection },
                 uSunColor: { value: colors.sun },
-                uSunIntensity: { value: this.parameters.sunIntensity },
+                uStarIntensity: { value: this.parameters.starIntensity },
+                uFresnelF0: { value: this.parameters.fresnelF0 },
+                uEmissionColor: { value: colors.emission },
+                uEmissionStrength: { value: this.parameters.emissionStrength },
+                uFlash: { value: 0 },
                 uEnvMap: { value: this.world.environment.texture },
 
                 uDeepColor: { value: colors.deep },
@@ -96,7 +101,9 @@ export default class Ocean
         bindUniform('foamThreshold', 'uFoamThreshold', 0, 1, 0.01)
         bindUniform('rippleStrength', 'uRippleStrength', 0, 1, 0.01)
         bindUniform('foamAmount', 'uFoamAmount', 0, 2, 0.01)
-        bindUniform('sunIntensity', 'uSunIntensity', 0, 4, 0.01)
+        bindUniform('starIntensity', 'uStarIntensity', 0, 4, 0.01)
+        bindUniform('fresnelF0', 'uFresnelF0', 0, 0.1, 0.001)
+        bindUniform('emissionStrength', 'uEmissionStrength', 0, 2, 0.01)
         bindUniform('fogDensity', 'uFogDensity', 0, 0.002, 0.00001)
         bindUniform('depthFalloff', 'uDepthFalloff', 0.1, 6, 0.01)
         bindUniform('reflectionStrength', 'uReflectionStrength', 0, 1.5, 0.01)
@@ -107,10 +114,15 @@ export default class Ocean
         colorFolder.addColor(colors, 'scatter')
         colorFolder.addColor(colors, 'foam')
         colorFolder.addColor(colors, 'fog')
+        colorFolder.addColor(colors, 'emission')
     }
 
     update()
     {
-        this.material.uniforms.uTime.value = this.time.elapsed * 0.001
+        this.material.uniforms.uTime.value =
+            this.time.elapsed * 0.001 * this.parameters.timeScale
+
+        // Lightning has to reach the liquid too, or strikes look painted on
+        this.material.uniforms.uFlash.value = this.world.sky.flash
     }
 }

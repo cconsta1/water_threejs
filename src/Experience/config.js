@@ -3,111 +3,162 @@ import * as THREE from 'three'
 // ═══════════════════════════════════════════════════════════════
 // Simulation configuration
 // Every tunable lives here so the classes stay about behaviour.
-// Tuned for Cyprus: a high white sun, a clean Aegean-blue sky and
-// that turquoise-over-sapphire water you get off Cape Greco.
+// Setting: a dead world weathering to nothing. A dense corrosive ocean
+// under a permanent storm, with wind-carved stone arches as the only
+// things left standing above the waterline.
 // ═══════════════════════════════════════════════════════════════
 
 // ─── Gerstner spectrum ────────────────────────────────────────
 // [directionX, directionZ, steepness (0-1), wavelength]
 // Wavelengths stay >= 16 so the mesh can actually resolve them.
 export const waves = [
-    // Primary swells — dominant energy, long period
-    [ 1.00,  0.15, 0.10, 140.0 ],
-    [ 0.80, -0.30, 0.09,  95.0 ],
-    [ 0.55,  0.60, 0.07,  70.0 ],
+    // Primary swells — a dense liquid carries long heavy energy
+    [ 1.00,  0.15, 0.085, 155.0 ],
+    [ 0.80, -0.30, 0.078, 108.0 ],
+    [ 0.55,  0.60, 0.062,  78.0 ],
 
-    // Cross swells — directional chaos
-    [ -0.20,  1.00, 0.11, 48.0 ],
-    [  0.70, -0.55, 0.13, 36.0 ],
-    [ -0.85,  0.25, 0.12, 28.0 ],
+    // Cross swells — the storm drives chop in from several quarters
+    [ -0.20,  1.00, 0.100, 52.0 ],
+    [  0.70, -0.55, 0.115, 39.0 ],
+    [ -0.85,  0.25, 0.105, 30.0 ],
 
-    // Medium chop — steeper, for dramatic peaks
-    [  0.92,  0.40, 0.16, 24.0 ],
-    [  0.35, -0.88, 0.14, 20.0 ],
-    [ -0.45,  0.80, 0.12, 18.0 ],
+    // Medium chop — wind-driven, steep and unpleasant
+    [  0.92,  0.40, 0.140, 25.0 ],
+    [  0.35, -0.88, 0.125, 21.0 ],
+    [ -0.45,  0.80, 0.110, 18.5 ],
 
-    // Short chop — aggressive but mesh-safe
-    [  0.78,  0.20, 0.14, 17.0 ],
-    [  0.20,  0.95, 0.11, 16.5 ],
-    [ -0.55, -0.70, 0.10, 16.0 ]
+    // Short chop — a viscous liquid damps the smallest scales
+    [  0.78,  0.20, 0.100, 17.0 ],
+    [  0.20,  0.95, 0.082, 16.5 ],
+    [ -0.55, -0.70, 0.070, 16.0 ]
 ]
 
-// ─── Ocean surface ────────────────────────────────────────────
+// ─── Acid ocean ───────────────────────────────────────────────
 export const ocean = {
     size: 4000,
-    segments: 512,
-    noiseHeight: 2.2,      // amplitude of the FBM turbulence
-    noiseScale: 0.015,     // frequency of that turbulence
-    crestSoftness: 3.5,    // tanh compression: higher = pointier crests
-    foamThreshold: 0.25,   // fraction of max height where whitecaps begin
-    rippleStrength: 0.18,  // normal perturbation from the micro-ripples
-    foamAmount: 0.75,
-    sunIntensity: 0.85,
-    fogDensity: 0.00075,      // far water dissolves into haze so it meets the sky cleanly
-    depthFalloff: 2.6,        // higher = the deep blue dominates, turquoise only underfoot
-    reflectionStrength: 0.62  // holds the sky back so it tints rather than bleaches
+    segments: 512,         // overridden per-display by Utils/Quality
+    noiseHeight: 2.0,
+    noiseScale: 0.014,
+    crestSoftness: 3.0,
+    foamThreshold: 0.30,
+    rippleStrength: 0.20,
+    foamAmount: 1.25,      // heavy corrosive scum, whipped up by the storm
+    starIntensity: 0.55,   // the sun is buried behind cloud; little direct glint
+    fogDensity: 0.00072,   // dense corrosive haze
+    depthFalloff: 2.1,     // opaque, but the troughs still need to go dark
+    reflectionStrength: 0.34, // a dense murky liquid is a poor mirror
+    fresnelF0: 0.021,
+    timeScale: 0.9,
+    emissionStrength: 0.16 // faint chemiluminescence in the troughs
 }
 
-// ─── Sun & sky ────────────────────────────────────────────────
-// High elevation and low turbidity give the hard, clear Cypriot midday light.
+// ─── Sun & storm ──────────────────────────────────────────────
+// The sun never really appears — it is a diffuse smear behind the cloud
+// deck. High turbidity does most of the work of burying it.
 export const sky = {
-    elevation: 28,         // degrees above the horizon — high, bright, still casts a sun track
-    azimuth: 172,          // degrees of rotation
-    turbidity: 1.8,        // low haze — dry Mediterranean air
-    rayleigh: 3.0,         // deepens the zenith toward that saturated Aegean blue
-    mieCoefficient: 0.004,
-    mieDirectionalG: 0.86,
-    tintStrength: 0.85,    // how far the pale physical sky is pushed toward skyTint
+    elevation: 17,
+    azimuth: 158,
+    turbidity: 9.5,        // thick, filthy atmosphere
+    rayleigh: 0.9,         // little clean scattering; the sky is not blue
+    mieCoefficient: 0.021,
+    mieDirectionalG: 0.72,
+    tintStrength: 0.90,
     scale: 10000
 }
 
 // ─── Palette ──────────────────────────────────────────────────
+// A dense corrosive liquid: strongly absorbing, so it is opaque and takes
+// its colour from what it scatters back rather than from any depth tone.
 export const colors = {
-    deep:    new THREE.Color(0.002, 0.045, 0.16),  // sapphire depths
-    shallow: new THREE.Color(0.03,  0.40,  0.58),  // Cyprus turquoise
-    scatter: new THREE.Color(0.04,  0.42,  0.52),  // subsurface glow
-    foam:    new THREE.Color(0.94,  0.98,  1.00),
-    fog:     new THREE.Color(0.52,  0.72,  0.90),  // matches the graded sky at the horizon
-    sun:     new THREE.Color(1.00,  0.97,  0.88),
-    skyTint: new THREE.Color(0.18,  0.52,  1.00)   // the Cyprus blue, applied at the sky source
+    deep:    new THREE.Color(0.012, 0.030, 0.014), // near-black bile
+    shallow: new THREE.Color(0.30,  0.46,  0.055), // sickly yellow-green
+    scatter: new THREE.Color(0.40,  0.60,  0.09),  // acid glow through the crests
+    emission:new THREE.Color(0.28,  0.52,  0.12),  // faint chemical luminescence
+    foam:    new THREE.Color(0.86,  0.90,  0.60),  // dirty yellow scum
+    fog:     new THREE.Color(0.30,  0.29,  0.22),  // brown-grey corrosive haze
+    sun:     new THREE.Color(0.95,  0.86,  0.62),  // filtered, sickly warm
+    skyTint: new THREE.Color(0.30,  0.26,  0.20),  // bruised brown-grey storm
+    rock:     new THREE.Color(0.20,  0.185, 0.165), // eroded basalt, pale enough to read
+    cloudDark: new THREE.Color(0.055, 0.052, 0.048), // the thick cores
+    cloudLight:new THREE.Color(0.44,  0.41,  0.35)   // thin, backlit patches
+}
+
+// ─── Islands ──────────────────────────────────────────────────
+// Eroded stone arches and stacks, ringed around the viewer.
+export const islands = {
+    seed: 20260901,
+    count: 26,
+    minRadius: 95,    // a few loom close enough to read as architecture
+    maxRadius: 1450,
+    // Bias toward the near field: distance is otherwise dominated by the
+    // large outer annulus and everything ends up lost in the haze.
+    distanceBias: 2.3,
+    // A handful of deliberately large formations near the camera
+    heroCount: 3,
+    heroRadiusMin: 210,
+    heroRadiusMax: 480,
+    heroScaleMin: 1.8,
+    heroScaleMax: 3.1,
+    // Nothing may sit within this radius of the camera, or it fills the lens
+    cameraClearance: 175
+}
+
+// ─── Storm ────────────────────────────────────────────────────
+export const storm = {
+    coverage: 0.42,          // higher = thicker, more oppressive deck
+    timeScale: 1.0,
+    flashStrength: 2.4,
+    flashDecay: 7.5,         // exponential falloff per second
+    strikeIntervalMin: 1.4,  // seconds between strikes
+    strikeIntervalMax: 7.0
+}
+
+// ─── Quality ──────────────────────────────────────────────────
+// Large Retina displays ask for far more pixels than the ocean shader can
+// fill at 60fps. These bound the frame rather than trusting devicePixelRatio.
+export const quality = {
+    // Measured on an M4 Pro at 3024x1964: a 5.9 megapixel frame ran at 36fps,
+    // so the budget has to be well under that. The ocean fragment shader is
+    // the cost centre — several octaves of simplex noise for every pixel.
+    megapixelBudget: 2.6,
+    maxPixelRatio: 2,
+    minPixelRatio: 0.7,
+    oceanSegmentsHigh: 512,
+    oceanSegmentsLow: 288
 }
 
 // ─── Renderer ─────────────────────────────────────────────────
 export const renderer = {
-    toneMappingExposure: 0.34,
-    clearColor: '#3d9fd6'
+    toneMappingExposure: 0.52,
+    clearColor: '#2a2820'
 }
 
 // ─── Bloom ────────────────────────────────────────────────────
 export const bloom = {
-    strength: 0.32,
-    radius: 0.55,
-    threshold: 0.88
+    strength: 0.42,
+    radius: 0.70,
+    threshold: 0.72   // lets the acid glow bloom, not just the specular
 }
 
 // ─── Colour grade ─────────────────────────────────────────────
-// The physical sky model renders pale; this is what actually delivers
-// the saturated Cypriot blue.
 export const grade = {
-    saturation: 1.40,
-    contrast: 1.08,
-    // The sky itself is already tinted at its source (see Sky.setTint), which
-    // also colours its reflection in the water. This only nudges the dome further.
-    skyTint: new THREE.Color(0.55, 0.78, 1.00),
-    skyTintStrength: 0.20,
-    vignette: 0.30
+    saturation: 1.32,
+    contrast: 1.15,
+    skyTint: new THREE.Color(0.52, 0.46, 0.36),
+    skyTintStrength: 0.30,
+    vignette: 0.55
 }
 
 // ─── Camera ───────────────────────────────────────────────────
 export const camera = {
-    fov: 55,
+    fov: 58,
     near: 1,
     far: 20000,
-    // Sat low and aimed slightly up, so the frame catches the deep sky
-    // overhead rather than only the pale band right above the horizon.
-    position: new THREE.Vector3(-70, 18, 105),
-    target: new THREE.Vector3(0, 34, 0),
+    // Low and close to the surface, so the arches loom and the storm
+    // ceiling presses down from above.
+    position: new THREE.Vector3(-92, 26, 132),
+    target: new THREE.Vector3(0, 46, 0),
     minDistance: 20,
-    maxDistance: 500,
+    maxDistance: 600,
     maxPolarAngle: Math.PI * 0.495
 }
