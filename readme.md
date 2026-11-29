@@ -5,8 +5,7 @@ fair-weather cumulus, and gin-clear water over white sand — turquoise in the
 shallows, caustics dancing on the bottom, Posidonia meadows showing through,
 and the colour falling away to navy as the shelf drops off.
 
-Branches: `main` is the original Mediterranean sea, `acid-world` is a
-corrosive ocean under a storm, `cyprus` is this.
+Live at [water-threejs.vercel.app](https://water-threejs.vercel.app).
 
 ## Setup
 Download [Node.js](https://nodejs.org/en/download/).
