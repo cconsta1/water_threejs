@@ -1,7 +1,7 @@
 # Cyprus Sea
 
 A clear late morning on the Cyprus coast, in Three.js. Deep blue sky with
-fair-weather cumulus, and gin-clear water over white sand — turquoise in the
+fair-weather cumulus, and gin-clear water over white sand: turquoise in the
 shallows, caustics dancing on the bottom, Posidonia meadows showing through,
 and the colour falling away to navy as the shelf drops off.
 
@@ -32,7 +32,7 @@ Bruno Simon's `Experience` pattern: one singleton owning the scene, with
 ```
 src/Experience/
 ├── Experience.js          singleton, owns setup + update/resize/destroy
-├── config.js              every tunable — waves, palette, sun, clouds, quality
+├── config.js              every tunable: waves, palette, sun, clouds, quality
 ├── Camera.js              perspective camera + OrbitControls
 ├── Renderer.js            WebGL renderer, straight to the canvas
 ├── World/
@@ -55,17 +55,17 @@ also resolves the `#include` directives.
 
 ## How it renders
 
-1. **Startup bakes** — tileable noise, a ripple normal map and two caustic
+1. **Startup bakes**: tileable noise, a ripple normal map and two caustic
    nets are rendered once into mipmapped textures. Everything per-frame reads
    from these instead of evaluating noise.
-2. **Sea, vertex** — ten Gerstner waves on a graded grid. Each wave fades out
+2. **Sea, vertex**: ten Gerstner waves on a graded grid. Each wave fades out
    where the local cells are too coarse to resolve it.
-3. **Sea, fragment** — three scrolling layers of the ripple map perturb the
+3. **Sea, fragment**: three scrolling layers of the ripple map perturb the
    normal. The view ray is refracted down to the seabed, the bed is lit by the
    sun through the water (with caustics), and the result is filtered by
    per-channel absorption on the way back up. Fresnel mixes that with the
    reflected sky cubemap, then sun glints and distance haze go on top.
-4. **Sky** — analytic gradient and sun, a cumulus layer from six texture
+4. **Sky**: analytic gradient and sun, a cumulus layer from six texture
    fetches, and thin cirrus. Drawn last, so the depth test skips every pixel
    the sea covers.
 
@@ -87,7 +87,7 @@ Where it came from:
 
 **No per-pixel noise.** The old sea ran ~40 simplex evaluations per pixel and
 the storm sky ~24. Baked into tileable, mipmapped textures the same kind of
-detail costs a handful of fetches — and the mipmaps antialias it for free,
+detail costs a handful of fetches, and the mipmaps antialias it for free,
 which the procedural version had to fake with distance fades.
 
 **No post chain.** A 4x MSAA half-float target, a luminosity pass, ten bloom
@@ -121,7 +121,7 @@ frame rates, which read as lag. It is 0.14 now.
 **The colour is physics, not a gradient.** Water absorbs red within a few
 metres, green more slowly, blue hardly at all. Running sunlight down to white
 sand and back up through `exp(-absorption * path)` is all it takes for the
-shallows to read turquoise and the deep water navy — and the transition
+shallows to read turquoise and the deep water navy, and the transition
 follows the actual depth, so sandbanks and Posidonia meadows show through on
 their own.
 
@@ -132,7 +132,7 @@ bluer sky. The shader puts that back with distance, which is why the sea line
 reads as the deep band it is in photographs.
 
 **Clouds are lit from the raw field, not the mask.** Lighting comes from the
-difference between offset samples — toward the sun for self-shadowing, toward
+difference between offset samples: toward the sun for self-shadowing, toward
 the camera for flat grey bases. Taken from the thresholded mask, those offset
 copies print their hard edges into the cloud as terraced bands.
 
@@ -145,4 +145,4 @@ glints, which both amplify small differences, stepped visibly.
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT, see [LICENSE](LICENSE).
