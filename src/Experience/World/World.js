@@ -1,8 +1,8 @@
 import Experience from '../Experience.js'
+import Textures from './Textures.js'
 import Sky from './Sky.js'
 import Environment from './Environment.js'
 import Ocean from './Ocean.js'
-import Planet from './Planet.js'
 
 export default class World
 {
@@ -15,30 +15,30 @@ export default class World
         // Wait for resources
         this.resources.on('ready', () =>
         {
-            // Order matters: the storm dome is captured into the environment
-            // map, which the ocean then samples for its reflections.
+            // Order matters: the bakes feed the sky, the sky is captured
+            // into the environment map, and the sea samples all three.
+            this.textures = new Textures()
             this.sky = new Sky()
-            this.planet = new Planet()
             this.environment = new Environment()
             this.ocean = new Ocean()
-
-            // Moving the sun invalidates the captured sky
-            this.sky.onSunChange(() =>
-            {
-                this.environment.refresh()
-            })
         })
     }
 
     update()
     {
-        if(this.sky)
-            this.sky.update()
+        if(!this.ocean)
+            return
 
-        if(this.planet)
-            this.planet.update()
+        this.sky.update()
+        this.environment.update()
+        this.ocean.update()
+    }
 
-        if(this.ocean)
-            this.ocean.update()
+    destroy()
+    {
+        this.ocean?.destroy()
+        this.environment?.destroy()
+        this.sky?.destroy()
+        this.textures?.destroy()
     }
 }

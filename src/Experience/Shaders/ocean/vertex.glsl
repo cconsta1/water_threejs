@@ -1,53 +1,45 @@
 // ═══════════════════════════════════════════════════════════════
 // Ocean — vertex shader
-// Sums Gerstner waves, then adds FBM turbulence to break periodicity.
+// Sums the Gerstner spectrum on a graded grid. Each wave fades out where
+// the local cells are too coarse to resolve it: unresolved waves alias
+// into crawling sparkle at distance, and the normal maps in the
+// fragment shader carry that detail better anyway.
 // ═══════════════════════════════════════════════════════════════
 
-precision highp float;
-
-#define WAVE_COUNT 12
+#define WAVE_COUNT 10
 
 uniform float uTime;
 uniform vec4 uWaves[WAVE_COUNT];
-uniform float uNoiseHeight;
-uniform float uNoiseScale;
-uniform float uCrestSoftness;
-uniform float uFoamThreshold;
+uniform float uCellSize;
+uniform float uCellGrowth;
 
 varying vec3 vWorldPosition;
 varying vec3 vWorldNormal;
 varying float vHeight;
-varying float vFoamFactor;
-varying vec2 vUv;
 
 #include ../includes/gerstnerWave.glsl
-#include ../includes/valueNoise3d.glsl
 
 void main()
 {
-    vUv = uv;
+    // The grid grows geometrically from the centre, so a vertex's cell
+    // size is a linear function of its distance along each axis
+    float span = max(abs(position.x), abs(position.z));
+    float cell = uCellSize + (uCellGrowth - 1.0) * span;
 
     vec3 tangent = vec3(1.0, 0.0, 0.0);
     vec3 binormal = vec3(0.0, 0.0, 1.0);
     vec3 displacement = vec3(0.0);
 
-    // ── Sum the Gerstner spectrum ──
     for(int i = 0; i < WAVE_COUNT; i++)
     {
-        displacement += gerstnerWave(uWaves[i], position, tangent, binormal);
+        vec4 wave = uWaves[i];
+
+        // Needs roughly four cells per wavelength to hold its shape
+        float resolve = 1.0 - smoothstep(wave.w * 0.16, wave.w * 0.30, cell);
+        wave.z *= resolve;
+
+        displacement += gerstnerWave(wave, position, tangent, binormal);
     }
-
-    // ── Vertical turbulence: keeps the swell from looking tiled ──
-    vec3 heightCoord = position * uNoiseScale + vec3(uTime * 0.35, 0.0, uTime * 0.22);
-    displacement.y += (valueFbm(heightCoord) - 0.5) * 2.0 * uNoiseHeight;
-
-    // ── Horizontal drift: organic undulation across the surface ──
-    vec3 driftCoord = position * (uNoiseScale * 0.65) + vec3(-uTime * 0.12, 0.0, uTime * 0.08);
-    displacement.x += (valueFbm(driftCoord) - 0.5) * 0.9;
-    displacement.z += (valueFbm(driftCoord + vec3(4.7, 1.3, 6.1)) - 0.5) * 0.9;
-
-    // ── Crest softening: tanh compression rounds off the sharp peaks ──
-    displacement.y = tanh(displacement.y / uCrestSoftness) * uCrestSoftness;
 
     vec3 displacedPosition = position + displacement;
     vec3 objectNormal = normalize(cross(binormal, tangent));
@@ -56,8 +48,5 @@ void main()
     vWorldNormal = normalize(mat3(modelMatrix) * objectNormal);
     vHeight = displacement.y;
 
-    // Whitecaps live on the upper part of the wave height range
-    vFoamFactor = smoothstep(uFoamThreshold * uNoiseHeight, uNoiseHeight, displacement.y);
-
-    gl_Position = projectionMatrix * modelViewMatrix * vec4(displacedPosition, 1.0);
+    gl_Position = projectionMatrix * viewMatrix * vec4(vWorldPosition, 1.0);
 }

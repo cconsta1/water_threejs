@@ -1,11 +1,12 @@
-# Caustic
+# Cyprus Sea
 
-A corrosive ocean on a dead world, in Three.js. Gerstner waves on the GPU, a
-churning storm ceiling with lightning that lights the whole scene, and a ringed
-ice giant overhead casting its own cold track across the water.
+A clear late morning on the Cyprus coast, in Three.js. Deep blue sky with
+fair-weather cumulus, and gin-clear water over white sand — turquoise in the
+shallows, caustics dancing on the bottom, Posidonia meadows showing through,
+and the colour falling away to navy as the shelf drops off.
 
-Branches: `main` is a Mediterranean sea, `acid-world` is this. The engine is
-shared — most of the difference is `config.js` and the palette.
+Branches: `main` is the original Mediterranean sea, `acid-world` is a
+corrosive ocean under a storm, `cyprus` is this.
 
 ## Setup
 Download [Node.js](https://nodejs.org/en/download/).
@@ -32,117 +33,116 @@ Bruno Simon's `Experience` pattern: one singleton owning the scene, with
 ```
 src/Experience/
 ├── Experience.js          singleton, owns setup + update/resize/destroy
-├── config.js              every tunable — waves, palette, sun, camera
+├── config.js              every tunable — waves, palette, sun, clouds, quality
 ├── Camera.js              perspective camera + OrbitControls
-├── Renderer.js            WebGL renderer + EffectComposer chain
-├── Passes/
-│   └── GradePass.js       final saturation / vignette pass
+├── Renderer.js            WebGL renderer, straight to the canvas
 ├── World/
 │   ├── World.js           builds the world once resources are ready
-│   ├── Sky.js             storm dome + lightning, owns the sun direction
-│   ├── Environment.js     renders the sky into a cubemap for reflections
-│   ├── Ocean.js           the wave mesh and its ShaderMaterial
-│   └── Planet.js          the companion ice giant, its rings and moons
+│   ├── Textures.js        one-off GPU bakes: noise, ripple normals, caustics
+│   ├── Sky.js             sky dome + clouds, owns the sun and atmosphere
+│   ├── Environment.js     live sky-only cubemap for reflections
+│   └── Ocean.js           graded wave mesh and its ShaderMaterial
 ├── Shaders/
-│   ├── includes/          gerstnerWave, simplexNoise3d, valueNoise3d, fresnel
-│   ├── ocean/             vertex + fragment
-│   ├── storm/             vertex + fragment
-│   ├── planet/            vertex + fragment
-│   ├── rings/             vertex + fragment
-│   └── grade/             vertex + fragment
+│   ├── includes/          gerstnerWave, atmosphere, fresnel, tileableNoise
+│   ├── bake/              the startup texture bakes
+│   ├── sky/               vertex + fragment
+│   └── ocean/             vertex + fragment
 └── Utils/                 EventEmitter, Sizes, Time, Resources, Debug, Stats,
-                        Quality
+                           Quality
 ```
 
 Shaders are separate `.glsl` files, loaded through `vite-plugin-glsl`, which
-also resolves the `#include` directives that share the noise functions.
+also resolves the `#include` directives.
 
 ## How it renders
 
-1. **Vertex** — twelve Gerstner waves are summed into a displacement, with FBM
-   turbulence layered on to break their periodicity. `tanh` compression rounds
-   the crests off. Tangent and binormal accumulate alongside, giving an
-   analytic normal for free.
-2. **Fragment** — five octaves of domain-warped ripple perturb that normal.
-   Fresnel mixes the water body colour against the sky cubemap, subsurface
-   scattering lights the wave backs, and anisotropic wind-stretched noise
-   builds the foam.
-3. **Post** — bloom on the sun glints, then the grade pass.
+1. **Startup bakes** — tileable noise, a ripple normal map and two caustic
+   nets are rendered once into mipmapped textures. Everything per-frame reads
+   from these instead of evaluating noise.
+2. **Sea, vertex** — ten Gerstner waves on a graded grid. Each wave fades out
+   where the local cells are too coarse to resolve it.
+3. **Sea, fragment** — three scrolling layers of the ripple map perturb the
+   normal. The view ray is refracted down to the seabed, the bed is lit by the
+   sun through the water (with caustics), and the result is filtered by
+   per-channel absorption on the way back up. Fresnel mixes that with the
+   reflected sky cubemap, then sun glints and distance haze go on top.
+4. **Sky** — analytic gradient and sun, a cumulus layer from six texture
+   fetches, and thin cirrus. Drawn last, so the depth test skips every pixel
+   the sea covers.
+
+Tone mapping (Khronos Neutral) and the sRGB conversion run at the end of each
+shader. There is no post-processing chain.
 
 ## Performance
 
-Two things keep the frame rate up.
+Measured on the same machine at identical resolutions, vsync off, against the
+`acid-world` version this was rebuilt from:
 
-**`Utils/Quality.js` sizes the frame to a megapixel budget** rather than
-trusting `devicePixelRatio`. On a 3024x1964 Retina panel at `devicePixelRatio`
-2 the naive path renders a 5.9 megapixel frame; the fragment shaders here are
-noise-heavy, so cost scales almost linearly with that number. The budget is
-re-derived on resize, so moving the window between displays re-tunes it.
+| Frame               | before  | after    |
+|---------------------|---------|----------|
+| 1512x982 @1.42      | 59 fps  | 382 fps  |
+| 1512x982 @2         | 32 fps  | 231 fps  |
+| 2560x1440 @2        | 14 fps  | 113 fps  |
 
-**The ocean shader fades its own detail with distance.** It ran five octaves of
-ripple normal plus four foam layers for every pixel, including pixels near the
-horizon where each octave covers well under one pixel and simply averages out.
-Gating the fine octaves on view distance removed most of that cost for free:
-profiled at 1512x982 @2x, hiding the ocean entirely gained 32fps before the
-change and almost nothing after it.
+Where it came from:
 
-Measured end to end on that display: **32fps at the start of this work, 65fps
-now** — and at a sharper pixel ratio than the intermediate versions ran at.
+**No per-pixel noise.** The old sea ran ~40 simplex evaluations per pixel and
+the storm sky ~24. Baked into tileable, mipmapped textures the same kind of
+detail costs a handful of fetches — and the mipmaps antialias it for free,
+which the procedural version had to fake with distance fades.
+
+**No post chain.** A 4x MSAA half-float target, a luminosity pass, ten bloom
+blurs, an output pass and a grade pass meant five full-screen trips through
+memory before anything was shaded. Rendering straight to the canvas removes
+all of them; multisampling comes from the default framebuffer.
+
+**A graded mesh.** The old 512x512 plane spent most of its 262k vertices on
+water hundreds of metres away. The new grid grows its cells geometrically from
+0.32m under the camera to ~300m at the horizon: about a third of the vertices,
+and far more detail where it is visible.
+
+**Sky last, sea first.** The sky dome is pinned to the far plane and drawn
+after the sea, so the depth test rejects covered sky pixels before they shade.
+
+**A live but cheap reflection.** The cubemap is 256px and sky-only, and one
+face is re-rendered per frame: the drifting clouds stay in the reflection for
+a sixth of the cost of a full capture.
+
+**Adaptive resolution.** `Utils/Quality.js` starts the frame inside a
+megapixel budget, then measures. Below 55fps it steps the pixel ratio down,
+aiming straight for the target; with sustained headroom it steps back up, but
+never to a ratio that already failed in the last 20s, so it does not bounce.
+
+**Snappier controls.** OrbitControls damping is per frame. At 0.05 the camera
+kept coasting for over a second after the mouse stopped, and longer at low
+frame rates, which read as lag. It is 0.14 now.
 
 ## Notes
 
-**Lightning is one source, two consumers.** `Sky` owns the flash value and its
-decay; `Ocean` reads it each frame. Lighting only the clouds makes strikes look
-painted onto the sky rather than happening in the world.
+**The colour is physics, not a gradient.** Water absorbs red within a few
+metres, green more slowly, blue hardly at all. Running sunlight down to white
+sand and back up through `exp(-absorption * path)` is all it takes for the
+shallows to read turquoise and the deep water navy — and the transition
+follows the actual depth, so sandbanks and Posidonia meadows show through on
+their own.
 
-**The storm replaces the physical sky model.** `Sky` is a dome with its own
-multi-octave sheared FBM rather than three.js's `Sky` object — there is no
-clear atmosphere here to scatter, just a permanent overcast deck.
+**The far sea is darker than the sky above it.** Mipmapping averages distant
+ripples flat, and a flat sea at grazing angles mirrors the pale horizon. Real
+distant water still has facets tilted toward the viewer, reflecting higher,
+bluer sky. The shader puts that back with distance, which is why the sea line
+reads as the deep band it is in photographs.
 
-**The planet is cold on purpose.** The obvious choice for a gas giant is warm
-ochre banding, and it disappears: the storm and the sea are already brown and
-green, so an ochre planet sits in the same value range as its own backdrop and
-reads as a muddy lump. Cyan-white against acid green is a complementary pair,
-and it is the only clean thing in frame.
+**Clouds are lit from the raw field, not the mask.** Lighting comes from the
+difference between offset samples — toward the sun for self-shadowing, toward
+the camera for flat grey bases. Taken from the thresholded mask, those offset
+copies print their hard edges into the cloud as terraced bands.
 
-**It is placed by bearing, not by eye.** Its azimuth is offset from the sun's
-so the terminator falls across its face; sitting it on the same bearing as the
-sun shows only the night side. Limb darkening is measured against the real view
-direction — an object-space axis darkens a fixed hemisphere no matter where the
-camera is, which is a tempting shortcut and a wrong one.
+**The sun is not in the reflection capture.** The sea draws its own glints
+from a rougher sparkle normal. A sun baked into the cubemap reflected as one
+soft blob instead of breaking into glitter.
 
-**Aerial perspective on the planet is additive, not a mix.** Mixing toward the
-fog colour pulls the planet *down* toward the storm's value, which is exactly
-what stops it reading as the brightest thing in the sky.
-
-**The planet writes depth; the rings do not.** The planet is opaque, so it
-writes to the depth buffer and the transparent rings test against it — that is
-what hides the far half of the annulus behind the disc. With the planet on
-`depthWrite: false` the rings drew straight across its face, which read as the
-whole thing being made of glass. Render order runs storm dome (-10), planet
-(-3), moons (-2), rings (-1), sea (0).
-
-**The ring tilt was chosen by measurement, not taste.** The rings shadow the
-planet only where the sun crosses their plane steeply enough; at the original
-13 degrees the sun was nearly coplanar and the shadow missed the disc
-entirely. Sweeping the tilt against the fraction of the lit face that falls in
-shadow peaks around 35-45 degrees, so it sits at 35 — a real shadow band, and
-an ellipse that still looks elegant rather than a wide open disc.
-
-**Nothing on the planet is sampled through longitude.** `atan(z, x)` is
-discontinuous at the antimeridian, and every noise field fed through it tore
-along that line — the great storm most visibly, into hard rectangular blocks.
-All of it is driven from the direction vector instead, which is continuous
-over the whole sphere.
-
-**The rings antialias themselves.** Their ringlet frequencies run far above the
-pixel rate near the ansae, which aliases into moire. `fwidth` gives the pixel's
-footprint in ring-radius, and each band fades out once its period drops below
-it — much cheaper than supersampling the annulus.
-
-**The planet lights the sea.** A second specular track, cold against the sun's
-warm one. Without it the planet reads as a matte painting hung behind the scene
-rather than a body in the same sky.
+**The bakes are half-float where it shows.** At 8 bits the cloud edges and the
+glints, which both amplify small differences, stepped visibly.
 
 ## License
 

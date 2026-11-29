@@ -68,6 +68,7 @@ export default class Experience
         this.world.update()
         this.renderer.update()
         this.stats.update()
+        this.quality.update(this.time.rawDelta)
     }
 
     destroy()
@@ -100,8 +101,7 @@ export default class Experience
         this.camera.controls.dispose()
         this.renderer.instance.dispose()
 
-        if(this.world.environment)
-            this.world.environment.destroy()
+        this.world.destroy()
 
         if(this.debug.active)
             this.debug.ui.destroy()

@@ -1,12 +1,12 @@
 import * as THREE from 'three'
 import Experience from '../Experience.js'
-import stormVertexShader from '../Shaders/storm/vertex.glsl'
-import stormFragmentShader from '../Shaders/storm/fragment.glsl'
-import { sky as skyConfig, storm as stormConfig, colors } from '../config.js'
+import skyVertexShader from '../Shaders/sky/vertex.glsl'
+import skyFragmentShader from '../Shaders/sky/fragment.glsl'
+import { sun as sunConfig, clouds as cloudsConfig, colors } from '../config.js'
 
-// The storm ceiling. Replaces the physical sky model entirely: there is no
-// clear atmosphere here to scatter, just a permanent overcast deck lit from
-// within by lightning.
+// Clear Mediterranean sky with drifting cumulus. Owns the sun direction
+// and the atmosphere uniforms, which the ocean shares by reference so the
+// haze on the water always matches the sky behind it.
 export default class Sky
 {
     constructor()
@@ -15,17 +15,21 @@ export default class Sky
         this.scene = this.experience.scene
         this.time = this.experience.time
         this.debug = this.experience.debug
+        this.textures = this.experience.world.textures
 
-        this.parameters = { ...skyConfig, ...stormConfig }
+        this.parameters = { ...sunConfig, ...cloudsConfig }
 
-        // Shared by the ocean shader and the environment map
         this.sunDirection = new THREE.Vector3()
 
-        // Lightning state
-        this.flash = 0
-        this.nextStrike = this.pickNextStrikeDelay()
-        this.strikeTimer = 0
-        this.flashPosition = new THREE.Vector3(0.3, 0.5, -0.8).normalize()
+        // Shared with the ocean material (same objects, not copies)
+        this.atmosphereUniforms = {
+            uSunDirection: { value: this.sunDirection },
+            uSunColor: { value: colors.sun },
+            uZenithColor: { value: colors.zenith },
+            uSkyColor: { value: colors.sky },
+            uHorizonColor: { value: colors.horizon },
+            uSunGlowColor: { value: colors.sunGlow }
+        }
 
         this.setMesh()
         this.updateSun()
@@ -34,30 +38,35 @@ export default class Sky
 
     setMesh()
     {
-        this.geometry = new THREE.SphereGeometry(this.parameters.scale, 48, 32)
+        this.geometry = new THREE.SphereGeometry(1, 48, 24)
 
         this.material = new THREE.ShaderMaterial({
-            vertexShader: stormVertexShader,
-            fragmentShader: stormFragmentShader,
+            vertexShader: skyVertexShader,
+            fragmentShader: skyFragmentShader,
             side: THREE.BackSide,
             depthWrite: false,
             uniforms:
             {
+                ...this.atmosphereUniforms,
                 uTime: { value: 0 },
-                uCloudDark: { value: colors.cloudDark },
-                uCloudLight: { value: colors.cloudLight },
-                uHorizonColor: { value: colors.fog },
-                uSunDirection: { value: this.sunDirection },
-                uSunColor: { value: colors.sun },
-                uCoverage: { value: this.parameters.coverage },
-                uFlash: { value: 0 },
-                uFlashPosition: { value: this.flashPosition }
+                uNoiseMap: { value: this.textures.noise },
+                uCloudCoverage: { value: this.parameters.coverage },
+                uCloudSoftness: { value: this.parameters.softness },
+                uCloudScale: { value: this.parameters.scale },
+                uCloudSpeed: { value: this.parameters.speed },
+                uCirrus: { value: this.parameters.cirrus },
+                uCapture: { value: 0 },
+                uCloudLitColor: { value: colors.cloudLit },
+                uCloudShadowColor: { value: colors.cloudShadow }
             }
         })
 
         this.mesh = new THREE.Mesh(this.geometry, this.material)
-        // First of everything: the dome is the backdrop the rest draws onto
-        this.mesh.renderOrder = -10
+        this.mesh.frustumCulled = false
+
+        // Drawn last: the sea goes first and the depth test then rejects
+        // every sky pixel it covers before any cloud is shaded
+        this.mesh.renderOrder = 10
         this.scene.add(this.mesh)
     }
 
@@ -67,61 +76,6 @@ export default class Sky
         const theta = THREE.MathUtils.degToRad(this.parameters.azimuth)
 
         this.sunDirection.setFromSphericalCoords(1, phi, theta)
-
-        this.trigger?.()
-    }
-
-    // Assigned by World so the sky can request an environment map refresh
-    onSunChange(callback)
-    {
-        this.trigger = callback
-    }
-
-    pickNextStrikeDelay()
-    {
-        const { strikeIntervalMin, strikeIntervalMax } = this.parameters
-        return strikeIntervalMin + Math.random() * (strikeIntervalMax - strikeIntervalMin)
-    }
-
-    // Strikes are a fast attack and an exponential decay, sometimes doubled
-    // up into a flicker — a single smooth pulse reads as a lamp, not lightning.
-    updateLightning(delta)
-    {
-        this.strikeTimer += delta
-
-        if(this.strikeTimer >= this.nextStrike)
-        {
-            this.strikeTimer = 0
-            this.nextStrike = this.pickNextStrikeDelay()
-
-            this.flash = this.parameters.flashStrength * (0.55 + Math.random() * 0.45)
-
-            // Re-seat the strike somewhere in the upper hemisphere
-            this.flashPosition.set(
-                Math.random() * 2 - 1,
-                0.25 + Math.random() * 0.7,
-                Math.random() * 2 - 1
-            ).normalize()
-
-            // Half the strikes flicker a second time shortly after
-            if(Math.random() < 0.5)
-                this.pendingFlicker = 0.05 + Math.random() * 0.09
-        }
-
-        if(this.pendingFlicker !== undefined)
-        {
-            this.pendingFlicker -= delta
-            if(this.pendingFlicker <= 0)
-            {
-                this.flash = Math.max(this.flash, this.parameters.flashStrength * 0.7)
-                this.pendingFlicker = undefined
-            }
-        }
-
-        // Exponential decay
-        this.flash *= Math.exp(-delta * this.parameters.flashDecay)
-
-        this.material.uniforms.uFlash.value = this.flash
     }
 
     setDebug()
@@ -129,53 +83,30 @@ export default class Sky
         if(!this.debug.active)
             return
 
-        this.debugFolder = this.debug.ui.addFolder('storm')
+        const folder = this.debug.ui.addFolder('sky')
+        const uniforms = this.material.uniforms
 
-        this.debugFolder
-            .add(this.parameters, 'elevation')
-            .min(0).max(90).step(0.1)
-            .onChange(() => { this.updateSun() })
+        folder.add(this.parameters, 'elevation').min(2).max(89).step(0.1).onChange(() => this.updateSun())
+        folder.add(this.parameters, 'azimuth').min(-180).max(180).step(0.1).onChange(() => this.updateSun())
+        folder.add(this.parameters, 'coverage').min(0).max(1).step(0.01)
+            .onChange((value) => { uniforms.uCloudCoverage.value = value })
+        folder.add(this.parameters, 'softness').min(0.02).max(1).step(0.01)
+            .onChange((value) => { uniforms.uCloudSoftness.value = value })
+        folder.add(this.parameters, 'scale').min(0.1).max(2).step(0.01)
+            .onChange((value) => { uniforms.uCloudScale.value = value })
+        folder.add(this.parameters, 'speed').min(0).max(0.03).step(0.0005)
+            .onChange((value) => { uniforms.uCloudSpeed.value = value })
+        folder.add(this.parameters, 'cirrus').min(0).max(1).step(0.01)
+            .onChange((value) => { uniforms.uCirrus.value = value })
 
-        this.debugFolder
-            .add(this.parameters, 'azimuth')
-            .min(-180).max(180).step(0.1)
-            .onChange(() => { this.updateSun() })
-
-        this.debugFolder
-            .add(this.parameters, 'coverage')
-            .min(0).max(1).step(0.01)
-            .onChange((value) => { this.material.uniforms.uCoverage.value = value })
-
-        this.debugFolder
-            .add(this.parameters, 'flashStrength')
-            .min(0).max(6).step(0.01)
-
-        this.debugFolder
-            .add(this.parameters, 'strikeIntervalMin')
-            .min(0.1).max(15).step(0.1)
-
-        this.debugFolder
-            .add(this.parameters, 'strikeIntervalMax')
-            .min(0.2).max(30).step(0.1)
-
-        const debugObject = {
-            strikeNow: () => { this.strikeTimer = this.nextStrike }
-        }
-        this.debugFolder.add(debugObject, 'strikeNow')
-
-        const colorFolder = this.debugFolder.addFolder('colors')
-        colorFolder.addColor(colors, 'cloudDark').onChange(() => this.trigger?.())
-        colorFolder.addColor(colors, 'cloudLight').onChange(() => this.trigger?.())
+        const colorFolder = folder.addFolder('colors').close()
+        for(const key of ['zenith', 'sky', 'horizon', 'sunGlow', 'cloudLit', 'cloudShadow'])
+            colorFolder.addColor(colors, key)
     }
 
     update()
     {
-        const delta = this.time.delta * 0.001
-
-        this.material.uniforms.uTime.value =
-            this.time.elapsed * 0.001 * this.parameters.timeScale
-
-        this.updateLightning(delta)
+        this.material.uniforms.uTime.value = this.time.elapsed * 0.001
     }
 
     destroy()

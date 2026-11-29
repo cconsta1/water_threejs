@@ -32,8 +32,18 @@ export default class Camera
     setControls()
     {
         this.controls = new OrbitControls(this.instance, this.canvas)
+
+        // Damping is applied per frame, not per second. The old 0.05 left
+        // the camera coasting for over a second after the mouse stopped,
+        // and longer still at low frame rates — it read as input lag.
         this.controls.enableDamping = true
-        this.controls.dampingFactor = 0.05
+        this.controls.dampingFactor = 0.14
+        this.controls.rotateSpeed = 0.75
+        this.controls.zoomSpeed = 1.1
+
+        // The sea mesh is centred here; panning away would leave its detail
+        this.controls.enablePan = false
+
         this.controls.minDistance = cameraConfig.minDistance
         this.controls.maxDistance = cameraConfig.maxDistance
 

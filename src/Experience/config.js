@@ -3,195 +3,128 @@ import * as THREE from 'three'
 // ═══════════════════════════════════════════════════════════════
 // Simulation configuration
 // Every tunable lives here so the classes stay about behaviour.
-// Setting: a dead world weathering to nothing. A dense corrosive ocean
-// under a permanent storm, with wind-carved stone arches as the only
-// things left standing above the waterline.
+// Setting: a clear late-morning on the Cyprus coast. Deep blue sky with
+// fair-weather cumulus, and gin-clear water over white sand — turquoise
+// in the shallows, darkening to navy over the shelf.
+//
+// Colours are linear (the renderer converts to sRGB at the very end).
+// Tone mapping is Khronos Neutral, which leaves anything under ~0.8
+// untouched, so these values are close to what ends up on screen.
 // ═══════════════════════════════════════════════════════════════
 
 // ─── Gerstner spectrum ────────────────────────────────────────
-// [directionX, directionZ, steepness (0-1), wavelength]
-// Wavelengths stay >= 16 so the mesh can actually resolve them.
+// [directionX, directionZ, steepness (0-1), wavelength in metres]
+// A calm Mediterranean day: a long low swell and light wind chop.
+// Anything shorter than a few metres is left to the ripple normal maps;
+// the mesh fades each wave out where its cells get too coarse for it.
 export const waves = [
-    // Primary swells — a dense liquid carries long heavy energy
-    [ 1.00,  0.15, 0.085, 155.0 ],
-    [ 0.80, -0.30, 0.078, 108.0 ],
-    [ 0.55,  0.60, 0.062,  78.0 ],
+    // Swell, rolling in from the west
+    [  1.00,  0.20, 0.050, 64.0 ],
+    [  0.85, -0.35, 0.045, 41.0 ],
 
-    // Cross swells — the storm drives chop in from several quarters
-    [ -0.20,  1.00, 0.100, 52.0 ],
-    [  0.70, -0.55, 0.115, 39.0 ],
-    [ -0.85,  0.25, 0.105, 30.0 ],
+    // Wind chop
+    [  0.70,  0.55, 0.060, 27.0 ],
+    [  0.95, -0.10, 0.065, 17.5 ],
+    [ -0.20,  1.00, 0.055, 13.0 ],
+    [  0.55, -0.80, 0.070, 10.5 ],
 
-    // Medium chop — wind-driven, steep and unpleasant
-    [  0.92,  0.40, 0.140, 25.0 ],
-    [  0.35, -0.88, 0.125, 21.0 ],
-    [ -0.45,  0.80, 0.110, 18.5 ],
-
-    // Short chop — a viscous liquid damps the smallest scales
-    [  0.78,  0.20, 0.100, 17.0 ],
-    [  0.20,  0.95, 0.082, 16.5 ],
-    [ -0.55, -0.70, 0.070, 16.0 ]
+    // Short chop
+    [  0.88,  0.35, 0.075,  7.8 ],
+    [ -0.60,  0.75, 0.065,  6.1 ],
+    [  0.30, -0.95, 0.070,  4.9 ],
+    [  0.98,  0.05, 0.060,  3.7 ]
 ]
 
-// ─── Acid ocean ───────────────────────────────────────────────
+// ─── Sea ──────────────────────────────────────────────────────
 export const ocean = {
-    size: 4000,
-    segments: 512,         // overridden per-display by Utils/Quality
-    noiseHeight: 2.0,
-    noiseScale: 0.014,
-    crestSoftness: 3.0,
-    foamThreshold: 0.30,
-    rippleStrength: 0.20,
-    foamAmount: 1.25,      // heavy corrosive scum, whipped up by the storm
-    starIntensity: 0.55,   // the sun is buried behind cloud; little direct glint
-    fogDensity: 0.00072,   // dense corrosive haze
-    depthFalloff: 2.1,     // opaque, but the troughs still need to go dark
-    reflectionStrength: 0.34, // a dense murky liquid is a poor mirror
-    fresnelF0: 0.021,
-    timeScale: 0.9,
-    emissionStrength: 0.16, // faint chemiluminescence in the troughs
-    planetLightStrength: 0.52 // cold sheen the companion casts on the sea
+    // Graded grid: cells start this small at the centre and grow
+    // geometrically outward, so the detail sits where the camera looks.
+    extent: 7000,
+    cellSize: 0.32,          // overridden per-display by Utils/Quality
+    cellGrowth: 1.042,
+
+    timeScale: 1.0,
+    rippleStrength: 1.0,     // detail normal maps
+    fresnelF0: 0.02,         // water, at normal incidence
+    sunSpecular: 1.0,
+    scatterStrength: 0.55,   // light through the thin wave crests
+    fogDensity: 0.00010,
+
+    // The shelf: shallow sand near the camera, falling away to deep water.
+    // Depth in metres = depthMin + distance * depthSlope (+ noise).
+    depthMin: 1.6,
+    depthSlope: 0.11,
+    causticStrength: 1.0,
+    seagrass: 0.55           // Posidonia meadows on the sand
 }
 
-// ─── Sun & storm ──────────────────────────────────────────────
-// The sun never really appears — it is a diffuse smear behind the cloud
-// deck. High turbidity does most of the work of burying it.
-export const sky = {
-    elevation: 17,
-    azimuth: 158,
-    turbidity: 9.5,        // thick, filthy atmosphere
-    rayleigh: 0.9,         // little clean scattering; the sky is not blue
-    mieCoefficient: 0.021,
-    mieDirectionalG: 0.72,
-    tintStrength: 0.90,
-    scale: 10000
+// ─── Sun ──────────────────────────────────────────────────────
+// High and a little to the right of the default view, so the water is
+// front-lit (that is what makes the shallows glow turquoise) while the
+// glitter still reaches into frame from the side.
+export const sun = {
+    elevation: 48,
+    azimuth: 152,
+    intensity: 1.35
+}
+
+// ─── Clouds ───────────────────────────────────────────────────
+export const clouds = {
+    coverage: 0.40,          // 0 = clear, 1 = overcast
+    softness: 0.24,
+    scale: 0.75,             // larger = smaller clouds
+    speed: 0.0035,
+    cirrus: 0.45
 }
 
 // ─── Palette ──────────────────────────────────────────────────
-// A dense corrosive liquid: strongly absorbing, so it is opaque and takes
-// its colour from what it scatters back rather than from any depth tone.
 export const colors = {
-    deep:    new THREE.Color(0.012, 0.030, 0.014), // near-black bile
-    shallow: new THREE.Color(0.30,  0.46,  0.055), // sickly yellow-green
-    scatter: new THREE.Color(0.40,  0.60,  0.09),  // acid glow through the crests
-    emission:new THREE.Color(0.28,  0.52,  0.12),  // faint chemical luminescence
-    foam:    new THREE.Color(0.86,  0.90,  0.60),  // dirty yellow scum
-    fog:     new THREE.Color(0.21,  0.205, 0.155), // brown-grey corrosive haze
-    sun:     new THREE.Color(0.95,  0.86,  0.62),  // filtered, sickly warm
-    skyTint: new THREE.Color(0.30,  0.26,  0.20),  // bruised brown-grey storm
-    cloudDark: new THREE.Color(0.030, 0.029, 0.026), // the thick cores
-    cloudLight:new THREE.Color(0.185, 0.175, 0.145), // thin, backlit patches
+    // Sky — deep at the zenith, clear mid-blue, pale and hazy at the rim
+    zenith:   new THREE.Color(0.012, 0.075, 0.34),
+    sky:      new THREE.Color(0.055, 0.25,  0.66),
+    horizon:  new THREE.Color(0.42,  0.60,  0.80),
+    sunGlow:  new THREE.Color(1.00,  0.92,  0.80),
+    sun:      new THREE.Color(1.00,  0.96,  0.90),
 
-    // The companion world: a cold ice giant, chosen against the scene's
-    // green and brown rather than with it
-    planetDark:       new THREE.Color(0.20,  0.46,  0.66),
-    planetLight:      new THREE.Color(0.88,  0.97,  1.00),
-    planetPole:       new THREE.Color(0.62,  0.90,  0.95),
-    planetStorm:      new THREE.Color(0.95,  0.97,  1.00),
-    planetAtmosphere: new THREE.Color(0.38,  0.72,  1.00),
-    ringBright:       new THREE.Color(0.86,  0.93,  1.00),
-    ringDusty:        new THREE.Color(0.52,  0.60,  0.72)
-}
+    cloudLit:    new THREE.Color(1.05, 1.03, 1.00),
+    cloudShadow: new THREE.Color(0.44, 0.52, 0.64),
 
-// ─── Companion planet ─────────────────────────────────────────
-// A ringed ice giant, high in the sky. Deliberately cold and bright: the
-// rest of the scene is green and brown, so cyan-white is the one thing
-// in frame that can read as clean and distant.
-export const planet = {
-    radius: 1080,
-    distance: 8200,
-    // The camera looks toward the sun at azimuth 158. Offsetting from that
-    // bearing puts the terminator across the face; sitting it on the same
-    // bearing would show only the night side.
-    azimuth: 128,
-    elevation: 14.5,          // degrees above the horizon — clear of the sea, clear of the frame edge
-    tilt: 17,                 // pole tilt, so the bands are not level
-    haze: 0.055,              // how far it is pushed back into the storm haze
-    ambient: 0.30,            // night side, lit only by scattered light
-    terminatorSoftness: 0.17, // a thick atmosphere blurs the day/night edge
-    // ACES tone mapping compresses hard above 1.0, so pushing this much
-    // further stops making a difference — the band albedo is the real lever.
-    brightness: 3.4,
-
-    ringInner: 1.42,          // multiples of the planet radius
-    ringOuter: 2.55,
-    // Tilted enough that the ellipse opens up AND the sun crosses the ring
-    // plane at a real angle: near-coplanar sun means the ring shadow misses
-    // the planet entirely, which is physically right but visually wasted.
-    // Swept numerically: at this tilt the sun crosses the ring plane steeply
-    // enough to lay a real shadow band across roughly a third of the lit
-    // face, while the ellipse stays elegant rather than a wide open disc.
-    ringTilt: 35,
-    ringOpacity: 0.96,
-    ringBrightness: 2.2,      // rings have to hold up against a bright planet
-
-    // Offsets in multiples of the planet radius. Two is enough to give the
-    // planet a sense of scale without turning into clutter.
-    moons: [
-        { x:  2.95, y:  0.62, z: -0.4, size: 0.052 },
-        { x: -2.35, y: -0.30, z:  0.5, size: 0.034 }
-    ]
-}
-
-// ─── Storm ────────────────────────────────────────────────────
-export const storm = {
-    coverage: 0.42,          // higher = thicker, more oppressive deck
-    timeScale: 1.0,
-    flashStrength: 2.4,
-    flashDecay: 7.5,         // exponential falloff per second
-    strikeIntervalMin: 1.4,  // seconds between strikes
-    strikeIntervalMax: 7.0
+    // Water optics. Absorption is per metre: red goes first, which is
+    // why white sand reads turquoise through a few metres of water.
+    absorption: new THREE.Color(0.36, 0.055, 0.032),
+    deep:       new THREE.Color(0.003, 0.034, 0.105), // what infinitely deep water scatters back
+    scatter:    new THREE.Color(0.04,  0.42,  0.40),  // turquoise glow through the crests
+    sand:       new THREE.Color(0.80,  0.72,  0.56),
+    seagrass:   new THREE.Color(0.035, 0.055, 0.030)
 }
 
 // ─── Quality ──────────────────────────────────────────────────
-// Large Retina displays ask for far more pixels than the ocean shader can
-// fill at 60fps. These bound the frame rather than trusting devicePixelRatio.
+// The frame starts inside a megapixel budget, then Quality adapts the
+// pixel ratio at runtime to hold the target frame rate.
 export const quality = {
-    // Measured on an M4 Pro at 3024x1964: a 5.9 megapixel frame ran at 36fps,
-    // so the budget has to be well under that. The ocean fragment shader is
-    // the cost centre — several octaves of simplex noise for every pixel.
-    // Profiled on an M4 Pro at 3024x1964: the cost is spread across the
-    // ocean, storm and bloom passes with no single hotspot to optimise away —
-    // the scene is simply noise-heavy per pixel, so the budget is the lever.
-    megapixelBudget: 3.0,
+    megapixelBudget: 4.2,    // starting point before measurements come in
     maxPixelRatio: 2,
-    minPixelRatio: 0.7,
-    oceanSegmentsHigh: 512,
-    oceanSegmentsLow: 320
+    minPixelRatio: 0.6,
+    targetFps: 55,           // step resolution down below this
+    upgradeFps: 58,          // and back up when comfortably above it
+    cellSizeLow: 0.45        // coarser mesh for small / weak devices
 }
 
 // ─── Renderer ─────────────────────────────────────────────────
 export const renderer = {
-    toneMappingExposure: 0.52,
-    clearColor: '#2a2820'
-}
-
-// ─── Bloom ────────────────────────────────────────────────────
-export const bloom = {
-    strength: 0.42,
-    radius: 0.70,
-    threshold: 0.72   // lets the acid glow bloom, not just the specular
-}
-
-// ─── Colour grade ─────────────────────────────────────────────
-export const grade = {
-    saturation: 1.32,
-    contrast: 1.15,
-    skyTint: new THREE.Color(0.52, 0.46, 0.36),
-    skyTintStrength: 0.30,
-    vignette: 0.55
+    toneMappingExposure: 1.0,
+    clearColor: '#6b98c7'
 }
 
 // ─── Camera ───────────────────────────────────────────────────
 export const camera = {
-    fov: 58,
-    near: 1,
+    fov: 55,
+    near: 0.5,
     far: 20000,
-    // Low and close to the surface, so the arches loom and the storm
-    // ceiling presses down from above.
-    position: new THREE.Vector3(-92, 26, 132),
-    target: new THREE.Vector3(0, 46, 0),
-    minDistance: 20,
-    maxDistance: 600,
-    maxPolarAngle: Math.PI * 0.495
+    // Just above the water, looking out to sea
+    position: new THREE.Vector3(-2.5, 4.4, 19.5),
+    target: new THREE.Vector3(0, 2.6, 0),
+    minDistance: 4,
+    maxDistance: 260,
+    maxPolarAngle: Math.PI * 0.488
 }

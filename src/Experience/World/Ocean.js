@@ -15,7 +15,7 @@ export default class Ocean
         this.world = this.experience.world
         this.quality = this.experience.quality
 
-        this.parameters = { ...oceanConfig }
+        this.parameters = { ...oceanConfig, cellSize: this.quality.oceanCellSize }
 
         this.setGeometry()
         this.setMaterial()
@@ -23,55 +23,114 @@ export default class Ocean
         this.setDebug()
     }
 
+    // Vertex positions along one axis: tiny cells at the centre, each one
+    // `cellGrowth` times larger than the last, out to the horizon.
+    //
+    // A uniform grid spends almost all of its vertices on water hundreds of
+    // metres away, where a cell covers a fraction of a pixel, and still
+    // cannot resolve short waves up close. This one puts ~0.3m cells under
+    // the camera and ~300m cells at the horizon, with a third of the
+    // vertices of the old 512x512 plane.
+    buildAxis()
+    {
+        const { cellSize, cellGrowth, extent } = this.parameters
+        const half = [0]
+        let step = cellSize
+        let x = 0
+
+        while(x < extent)
+        {
+            x = Math.min(x + step, extent)
+            half.push(x)
+            step *= cellGrowth
+        }
+
+        const negative = half.slice(1).reverse().map((value) => -value)
+        return [...negative, ...half]
+    }
+
     setGeometry()
     {
-        this.geometry = new THREE.PlaneGeometry(
-            this.parameters.size,
-            this.parameters.size,
-            this.quality.oceanSegments,
-            this.quality.oceanSegments
-        )
-        this.geometry.rotateX(-Math.PI * 0.5)
+        const axis = this.buildAxis()
+        const count = axis.length
+
+        const positions = new Float32Array(count * count * 3)
+        let p = 0
+        for(let j = 0; j < count; j++)
+        {
+            for(let i = 0; i < count; i++)
+            {
+                positions[p++] = axis[i]
+                positions[p++] = 0
+                positions[p++] = axis[j]
+            }
+        }
+
+        const cells = count - 1
+        const indices = new Uint32Array(cells * cells * 6)
+        let k = 0
+        for(let j = 0; j < cells; j++)
+        {
+            for(let i = 0; i < cells; i++)
+            {
+                const a = j * count + i
+                const b = a + 1
+                const c = a + count
+                const d = c + 1
+
+                // Wound so the face points up (+Y)
+                indices[k++] = a; indices[k++] = c; indices[k++] = b
+                indices[k++] = b; indices[k++] = c; indices[k++] = d
+            }
+        }
+
+        this.geometry = new THREE.BufferGeometry()
+        this.geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3))
+        this.geometry.setIndex(new THREE.BufferAttribute(indices, 1))
+
+        this.vertexCount = count * count
     }
 
     setMaterial()
     {
+        const textures = this.world.textures
+        const { extent } = this.parameters
+
         this.material = new THREE.ShaderMaterial({
             vertexShader: oceanVertexShader,
             fragmentShader: oceanFragmentShader,
             side: THREE.FrontSide,
             uniforms:
             {
+                ...this.world.sky.atmosphereUniforms,
+                uSunIntensity: { value: this.world.sky.parameters.intensity },
+
                 uTime: { value: 0 },
                 uWaves: { value: waves.map((wave) => new THREE.Vector4(...wave)) },
+                uCellSize: { value: this.parameters.cellSize },
+                uCellGrowth: { value: this.parameters.cellGrowth },
 
-                uSunDirection: { value: this.world.sky.sunDirection },
-                uSunColor: { value: colors.sun },
-                uStarIntensity: { value: this.parameters.starIntensity },
-                uFresnelF0: { value: this.parameters.fresnelF0 },
-                uEmissionColor: { value: colors.emission },
-                uEmissionStrength: { value: this.parameters.emissionStrength },
-                uFlash: { value: 0 },
-                uPlanetDirection: { value: new THREE.Vector3(0, 1, 0) },
-                uPlanetLight: { value: colors.planetAtmosphere },
-                uPlanetLightStrength: { value: this.parameters.planetLightStrength },
                 uEnvMap: { value: this.world.environment.texture },
+                uNormalMap: { value: textures.waterNormals },
+                uCausticMap: { value: textures.caustics },
+                uNoiseMap: { value: textures.noise },
 
-                uDeepColor: { value: colors.deep },
-                uShallowColor: { value: colors.shallow },
-                uScatterColor: { value: colors.scatter },
-                uFoamColor: { value: colors.foam },
-                uFogColor: { value: colors.fog },
-                uFogDensity: { value: this.parameters.fogDensity },
-                uDepthFalloff: { value: this.parameters.depthFalloff },
-                uReflectionStrength: { value: this.parameters.reflectionStrength },
-
-                uNoiseHeight: { value: this.parameters.noiseHeight },
-                uNoiseScale: { value: this.parameters.noiseScale },
-                uCrestSoftness: { value: this.parameters.crestSoftness },
-                uFoamThreshold: { value: this.parameters.foamThreshold },
                 uRippleStrength: { value: this.parameters.rippleStrength },
-                uFoamAmount: { value: this.parameters.foamAmount }
+                uFresnelF0: { value: this.parameters.fresnelF0 },
+                uSunSpecular: { value: this.parameters.sunSpecular },
+                uScatterStrength: { value: this.parameters.scatterStrength },
+                uFogDensity: { value: this.parameters.fogDensity },
+                uHorizonFade: { value: new THREE.Vector2(extent * 0.55, extent * 0.97) },
+                uDepthMin: { value: this.parameters.depthMin },
+                uDepthSlope: { value: this.parameters.depthSlope },
+                uCausticStrength: { value: this.parameters.causticStrength },
+                uSeagrass: { value: this.parameters.seagrass },
+
+                uAbsorption: { value: colors.absorption },
+                uDeepColor: { value: colors.deep },
+                uScatterColor: { value: colors.scatter },
+                uSandColor: { value: colors.sand },
+                uSeagrassColor: { value: colors.seagrass }
             }
         })
     }
@@ -79,6 +138,8 @@ export default class Ocean
     setMesh()
     {
         this.mesh = new THREE.Mesh(this.geometry, this.material)
+        // The grid spans the horizon; there is never a frame without it
+        this.mesh.frustumCulled = false
         this.scene.add(this.mesh)
     }
 
@@ -87,9 +148,8 @@ export default class Ocean
         if(!this.debug.active)
             return
 
-        this.debugFolder = this.debug.ui.addFolder('ocean')
+        this.debugFolder = this.debug.ui.addFolder('sea')
 
-        // Bind a config value straight to its uniform
         const bindUniform = (key, uniform, min, max, step) =>
         {
             this.debugFolder
@@ -98,43 +158,31 @@ export default class Ocean
                 .onChange((value) => { this.material.uniforms[uniform].value = value })
         }
 
-        bindUniform('noiseHeight', 'uNoiseHeight', 0, 8, 0.01)
-        bindUniform('noiseScale', 'uNoiseScale', 0.001, 0.05, 0.0001)
-        bindUniform('crestSoftness', 'uCrestSoftness', 0.5, 10, 0.01)
-        bindUniform('foamThreshold', 'uFoamThreshold', 0, 1, 0.01)
-        bindUniform('rippleStrength', 'uRippleStrength', 0, 1, 0.01)
-        bindUniform('foamAmount', 'uFoamAmount', 0, 2, 0.01)
-        bindUniform('starIntensity', 'uStarIntensity', 0, 4, 0.01)
+        bindUniform('rippleStrength', 'uRippleStrength', 0, 3, 0.01)
+        bindUniform('sunSpecular', 'uSunSpecular', 0, 4, 0.01)
+        bindUniform('scatterStrength', 'uScatterStrength', 0, 3, 0.01)
+        bindUniform('depthMin', 'uDepthMin', 0.2, 20, 0.1)
+        bindUniform('depthSlope', 'uDepthSlope', 0, 0.5, 0.001)
+        bindUniform('causticStrength', 'uCausticStrength', 0, 3, 0.01)
+        bindUniform('seagrass', 'uSeagrass', 0, 1, 0.01)
+        bindUniform('fogDensity', 'uFogDensity', 0, 0.001, 0.00001)
         bindUniform('fresnelF0', 'uFresnelF0', 0, 0.1, 0.001)
-        bindUniform('emissionStrength', 'uEmissionStrength', 0, 2, 0.01)
-        bindUniform('planetLightStrength', 'uPlanetLightStrength', 0, 3, 0.01)
-        bindUniform('fogDensity', 'uFogDensity', 0, 0.002, 0.00001)
-        bindUniform('depthFalloff', 'uDepthFalloff', 0.1, 6, 0.01)
-        bindUniform('reflectionStrength', 'uReflectionStrength', 0, 1.5, 0.01)
+        this.debugFolder.add(this.parameters, 'timeScale').min(0).max(3).step(0.01)
 
-        const colorFolder = this.debugFolder.addFolder('colors')
-        colorFolder.addColor(colors, 'deep')
-        colorFolder.addColor(colors, 'shallow')
-        colorFolder.addColor(colors, 'scatter')
-        colorFolder.addColor(colors, 'foam')
-        colorFolder.addColor(colors, 'fog')
-        colorFolder.addColor(colors, 'emission')
+        const colorFolder = this.debugFolder.addFolder('colors').close()
+        for(const key of ['absorption', 'deep', 'scatter', 'sand', 'seagrass'])
+            colorFolder.addColor(colors, key)
     }
 
     update()
     {
         this.material.uniforms.uTime.value =
             this.time.elapsed * 0.001 * this.parameters.timeScale
+    }
 
-        // Lightning has to reach the liquid too, or strikes look painted on
-        this.material.uniforms.uFlash.value = this.world.sky.flash
-
-        // Point the planetlight at wherever the companion actually sits
-        if(this.world.planet)
-        {
-            this.material.uniforms.uPlanetDirection.value
-                .copy(this.world.planet.group.position)
-                .normalize()
-        }
+    destroy()
+    {
+        this.geometry.dispose()
+        this.material.dispose()
     }
 }
