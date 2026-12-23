@@ -1,5 +1,4 @@
-// ─── Tileable noise ───
-// Only used by the startup bakes. Every lattice coordinate is wrapped by
+// Tileable noise, only used by the startup bakes. Every lattice coordinate is wrapped by
 // an integer period before it is hashed, so a texture baked over [0,1]
 // repeats seamlessly. Never run per frame.
 
@@ -10,14 +9,6 @@ float hash12(vec2 p)
     vec3 p3 = fract(vec3(p.xyx) * 0.1031);
     p3 += dot(p3, p3.yzx + 33.33);
     return fract((p3.x + p3.y) * p3.z);
-}
-
-float hash11(float p)
-{
-    p = fract(p * 0.1031);
-    p *= p + 33.33;
-    p *= p + p;
-    return fract(p);
 }
 
 vec2 latticeGradient(vec2 cell, float seed)
@@ -52,26 +43,6 @@ float tileableFbm(vec2 uv, float period, int octaves, float seed)
     {
         if(o >= octaves) break;
         sum += amplitude * tileableNoise(uv * period, period, seed + float(o) * 7.0);
-        norm += amplitude;
-        amplitude *= 0.5;
-        period *= 2.0;
-    }
-
-    return sum / norm;
-}
-
-// Billowed FBM — |noise| folded over, which gives the rounded,
-// cauliflower lobes of cumulus rather than smooth blobs
-float tileableBillow(vec2 uv, float period, int octaves, float seed)
-{
-    float sum = 0.0;
-    float amplitude = 0.5;
-    float norm = 0.0;
-
-    for(int o = 0; o < 8; o++)
-    {
-        if(o >= octaves) break;
-        sum += amplitude * (1.0 - abs(tileableNoise(uv * period, period, seed + float(o) * 7.0)));
         norm += amplitude;
         amplitude *= 0.5;
         period *= 2.0;

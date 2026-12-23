@@ -1,15 +1,17 @@
 # Cyprus Sea
 
-A clear late morning on the Cyprus coast, in Three.js. Deep blue sky with
-fair-weather cumulus, and gin-clear water over white sand: turquoise in the
-shallows, caustics dancing on the bottom, Posidonia meadows showing through,
-and the colour falling away to navy as the shelf drops off.
+Limestone stacks in clear water off the coast of Cyprus, in Three.js. The
+light runs from early morning to sunset, and the sound of the sea is made
+live from the same waves you are looking at.
 
 Live at [water-threejs.vercel.app](https://water-threejs.vercel.app).
 
+Drag to look around, scroll to move closer. The slider sets the time of day.
+The sound button, or `M`, turns the sea on.
+
 ## Setup
-Download [Node.js](https://nodejs.org/en/download/).
-Run this followed commands:
+
+Download [Node.js](https://nodejs.org/en/download/), then:
 
 ``` bash
 # Install dependencies (only the first time)
@@ -22,126 +24,97 @@ npm run dev
 npm run build
 ```
 
-Append `#debug` to the URL for the lil-gui tweak panel.
+`npm run dev` also prints a Network address. Open that one on a phone or
+tablet on the same Wi-Fi to try the scene there.
+
+Append `#debug` to the URL for the tweak panel and the frame rate.
 
 ## Structure
 
-Bruno Simon's `Experience` pattern: one singleton owning the scene, with
-`Sizes` / `Time` driving everything through `EventEmitter`.
+Bruno Simon's `Experience` pattern: one singleton owns the scene, with
+`Sizes` and `Time` driving everything through `EventEmitter`.
 
 ```
 src/Experience/
-├── Experience.js          singleton, owns setup + update/resize/destroy
-├── config.js              every tunable: waves, palette, sun, clouds, quality
-├── Camera.js              perspective camera + OrbitControls
+├── Experience.js          singleton, owns setup, update, resize, destroy
+├── config.js              every tunable: waves, water, sky, rocks, quality
+├── Camera.js              orbit controls, plus riding the swell
 ├── Renderer.js            WebGL renderer, straight to the canvas
+├── Interface.js           sound button and time of day
+├── Audio/
+│   ├── Sound.js           on, off, remembered choice, tab visibility
+│   └── SeaSound.js        the synthesiser
 ├── World/
-│   ├── World.js           builds the world once resources are ready
-│   ├── Textures.js        one-off GPU bakes: noise, ripple normals, caustics
-│   ├── Sky.js             sky dome + clouds, owns the sun and atmosphere
-│   ├── Environment.js     live sky-only cubemap for reflections
-│   └── Ocean.js           graded wave mesh and its ShaderMaterial
+│   ├── World.js           builds the parts in order, updates them
+│   ├── Textures.js        noise baked on the GPU at startup
+│   ├── Spectrum.js        the sea state, as wave amplitudes
+│   ├── WaveField.js       spectrum to surface by FFT, foam, caustics
+│   ├── atmosphere.js      solar position and the colour of sunlight
+│   ├── Sky.js             sky map with clouds, owns the sun
+│   ├── Rocks.js           the stacks, their height map and reflection
+│   ├── Ocean.js           graded mesh and water material
+│   ├── Surf.js            watches the waves, reports crests hitting rock
+│   └── Spray.js           water thrown up by those crests
 ├── Shaders/
-│   ├── includes/          gerstnerWave, atmosphere, fresnel, tileableNoise
-│   ├── bake/              the startup texture bakes
-│   ├── sky/               vertex + fragment
-│   └── ocean/             vertex + fragment
-└── Utils/                 EventEmitter, Sizes, Time, Resources, Debug, Stats,
-                           Quality
+└── Utils/
 ```
 
 Shaders are separate `.glsl` files, loaded through `vite-plugin-glsl`, which
 also resolves the `#include` directives.
 
-## How it renders
+## How it works
 
-1. **Startup bakes**: tileable noise, a ripple normal map and two caustic
-   nets are rendered once into mipmapped textures. Everything per-frame reads
-   from these instead of evaluating noise.
-2. **Sea, vertex**: ten Gerstner waves on a graded grid. Each wave fades out
-   where the local cells are too coarse to resolve it.
-3. **Sea, fragment**: three scrolling layers of the ripple map perturb the
-   normal. The view ray is refracted down to the seabed, the bed is lit by the
-   sun through the water (with caustics), and the result is filtered by
-   per-channel absorption on the way back up. Fresnel mixes that with the
-   reflected sky cubemap, then sun glints and distance haze go on top.
-4. **Sky**: analytic gradient and sun, a cumulus layer from six texture
-   fetches, and thin cirrus. Drawn last, so the depth test skips every pixel
-   the sea covers.
+**Waves.** `Spectrum.js` builds a JONSWAP wind sea and a long westerly swell.
+Every frame the GPU turns it into a surface with an inverse FFT, in three
+tiles of 250, 37 and 5.9 metres that each carry a separate band of
+wavelengths. Whitecaps appear where the surface folds over itself.
 
-Tone mapping (Khronos Neutral) and the sRGB conversion run at the end of each
-shader. There is no post-processing chain.
+**Sound.** The 260 strongest waves are also summed on the CPU, at the viewer
+and at points along the waterline of the stacks. Those heights move the
+camera, throw the spray and play the sound, so all three agree. There are no
+recordings: filtered noise and bubbles are shaped by the passing crests, foam
+hiss drains after them, and each hit on the rock is placed in space and
+delayed by the speed of sound.
+
+**Water.** The view ray is refracted down to a sandy bed, which is lit by
+sunlight that came down through the same water. Absorption takes red first,
+which is why the shallows are turquoise and the deep water is navy. Caustics
+are traced through the actual surface.
+
+**Sky.** Rayleigh, Mie and ozone scattering, then a ray march through a layer
+of cumulus. It is drawn into a map one tile per frame and cross-faded, so the
+clouds move without being marched for every pixel. The reflections and the
+haze on the horizon read the same map.
+
+**Time of day.** The sun follows its real path for mid September at 34.7° N,
+in solar time.
+
+**Resolution.** `Quality.js` starts inside a megapixel budget, measures the
+frame rate and adjusts the pixel ratio to hold it. If fewer pixels do not make
+it faster, as in Low Power Mode on an iPhone, it gives the sharpness back.
+
+**Phones and tablets.** There are three levels of detail in `config.js`, for
+phones, tablets and desktops. The lower ones have a smaller FFT, sky map, sea
+mesh and shadow map, less spray and a lighter rock model (1.1 MB rather than
+3 MB). A phone frame costs about half of what it would at the desktop level.
+In portrait the view widens to keep the stacks in frame.
 
 ## Performance
 
-Measured on the same machine at identical resolutions, vsync off, against the
-`acid-world` version this was rebuilt from:
+Uncapped, on an M4 Pro in Chrome, with adaptive resolution switched off:
 
-| Frame               | before  | after    |
-|---------------------|---------|----------|
-| 1512x982 @1.42      | 59 fps  | 382 fps  |
-| 1512x982 @2         | 32 fps  | 231 fps  |
-| 2560x1440 @2        | 14 fps  | 113 fps  |
+| Frame          | fps |
+|----------------|-----|
+| 1512x982 @1.42 | 155 |
+| 1512x982 @2    | 113 |
+| 2560x1440 @2   | 68  |
 
-Where it came from:
+## Credits
 
-**No per-pixel noise.** The old sea ran ~40 simplex evaluations per pixel and
-the storm sky ~24. Baked into tileable, mipmapped textures the same kind of
-detail costs a handful of fetches, and the mipmaps antialias it for free,
-which the procedural version had to fake with distance fades.
-
-**No post chain.** A 4x MSAA half-float target, a luminosity pass, ten bloom
-blurs, an output pass and a grade pass meant five full-screen trips through
-memory before anything was shaded. Rendering straight to the canvas removes
-all of them; multisampling comes from the default framebuffer.
-
-**A graded mesh.** The old 512x512 plane spent most of its 262k vertices on
-water hundreds of metres away. The new grid grows its cells geometrically from
-0.32m under the camera to ~300m at the horizon: about a third of the vertices,
-and far more detail where it is visible.
-
-**Sky last, sea first.** The sky dome is pinned to the far plane and drawn
-after the sea, so the depth test rejects covered sky pixels before they shade.
-
-**A live but cheap reflection.** The cubemap is 256px and sky-only, and one
-face is re-rendered per frame: the drifting clouds stay in the reflection for
-a sixth of the cost of a full capture.
-
-**Adaptive resolution.** `Utils/Quality.js` starts the frame inside a
-megapixel budget, then measures. Below 55fps it steps the pixel ratio down,
-aiming straight for the target; with sustained headroom it steps back up, but
-never to a ratio that already failed in the last 20s, so it does not bounce.
-
-**Snappier controls.** OrbitControls damping is per frame. At 0.05 the camera
-kept coasting for over a second after the mouse stopped, and longer at low
-frame rates, which read as lag. It is 0.14 now.
-
-## Notes
-
-**The colour is physics, not a gradient.** Water absorbs red within a few
-metres, green more slowly, blue hardly at all. Running sunlight down to white
-sand and back up through `exp(-absorption * path)` is all it takes for the
-shallows to read turquoise and the deep water navy, and the transition
-follows the actual depth, so sandbanks and Posidonia meadows show through on
-their own.
-
-**The far sea is darker than the sky above it.** Mipmapping averages distant
-ripples flat, and a flat sea at grazing angles mirrors the pale horizon. Real
-distant water still has facets tilted toward the viewer, reflecting higher,
-bluer sky. The shader puts that back with distance, which is why the sea line
-reads as the deep band it is in photographs.
-
-**Clouds are lit from the raw field, not the mask.** Lighting comes from the
-difference between offset samples: toward the sun for self-shadowing, toward
-the camera for flat grey bases. Taken from the thresholded mask, those offset
-copies print their hard edges into the cloud as terraced bands.
-
-**The sun is not in the reflection capture.** The sea draws its own glints
-from a rougher sparkle normal. A sun baked into the cubemap reflected as one
-soft blob instead of breaking into glitter.
-
-**The bakes are half-float where it shows.** At 8 bits the cloud edges and the
-glints, which both amplify small differences, stepped visibly.
+The stacks are instances of [Boulder 01](https://polyhaven.com/a/boulder_01)
+from Poly Haven (CC0), simplified and recoloured. The typeface is
+[Commissioner](https://fonts.google.com/specimen/Commissioner) (SIL Open Font
+License).
 
 ## License
 

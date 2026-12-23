@@ -1,130 +1,131 @@
 import * as THREE from 'three'
 
-// ═══════════════════════════════════════════════════════════════
-// Simulation configuration
-// Every tunable lives here so the classes stay about behaviour.
-// Setting: a clear late-morning on the Cyprus coast. Deep blue sky with
-// fair-weather cumulus, and gin-clear water over white sand — turquoise
-// in the shallows, darkening to navy over the shelf.
-//
-// Colours are linear (the renderer converts to sRGB at the very end).
-// Tone mapping is Khronos Neutral, which leaves anything under ~0.8
-// untouched, so these values are close to what ends up on screen.
-// ═══════════════════════════════════════════════════════════════
+// Every tunable. Units are metres, seconds and radians unless noted.
+// Light is in arbitrary radiometric units with the sun at `sky.sunIrradiance`
+// above the atmosphere; `exposure` brings it down to display range.
 
-// ─── Gerstner spectrum ────────────────────────────────────────
-// [directionX, directionZ, steepness (0-1), wavelength in metres]
-// A calm Mediterranean day: a long low swell and light wind chop.
-// Anything shorter than a few metres is left to the ripple normal maps;
-// the mesh fades each wave out where its cells get too coarse for it.
-export const waves = [
-    // Swell, rolling in from the west
-    [  1.00,  0.20, 0.050, 64.0 ],
-    [  0.85, -0.35, 0.045, 41.0 ],
+export const waves = {
+    seed: 7,
 
-    // Wind chop
-    [  0.70,  0.55, 0.060, 27.0 ],
-    [  0.95, -0.10, 0.065, 17.5 ],
-    [ -0.20,  1.00, 0.055, 13.0 ],
-    [  0.55, -0.80, 0.070, 10.5 ],
+    // Three FFT tiles. Each one covers a separate band of wavelengths, so
+    // their sizes only need to be unrelated enough to hide the repetition.
+    tiles: [ 250, 37, 5.9 ],
 
-    // Short chop
-    [  0.88,  0.35, 0.075,  7.8 ],
-    [ -0.60,  0.75, 0.065,  6.1 ],
-    [  0.30, -0.95, 0.070,  4.9 ],
-    [  0.98,  0.05, 0.060,  3.7 ]
-]
+    // Sea raised by the local breeze (JONSWAP)
+    windSpeed: 5.6,
+    windHeading: 96,         // compass bearing the wind blows towards
+    fetch: 32000,
 
-// ─── Sea ──────────────────────────────────────────────────────
+    // Long swell from the open Mediterranean, arriving in sets
+    swellHeight: 0.62,       // significant height
+    swellPeriod: 6.2,
+    swellHeading: 56,
+
+    choppiness: 1.05,        // horizontal pull that sharpens the crests
+
+    // Whitecaps start where the surface folds tighter than this
+    foamThreshold: [ 0.84, 0.68, 0.0 ],
+    foamGain: 3.2,
+    foamLife: 3.4
+}
+
 export const ocean = {
-    // Graded grid: cells start this small at the centre and grow
-    // geometrically outward, so the detail sits where the camera looks.
-    extent: 7000,
-    cellSize: 0.32,          // overridden per-display by Utils/Quality
-    cellGrowth: 1.042,
+    // Reach of the sea mesh. Its cells are small near the viewer and grow
+    // towards the horizon, by amounts set per device in `quality`.
+    extent: 9000,
 
-    timeScale: 1.0,
-    rippleStrength: 1.0,     // detail normal maps
-    fresnelF0: 0.02,         // water, at normal incidence
-    sunSpecular: 1.0,
-    scatterStrength: 0.55,   // light through the thin wave crests
-    fogDensity: 0.00010,
+    // Depth of the sand: depthMin near the viewer, deepening with distance
+    depthMin: 2.3,
+    depthSlope: 0.075,
 
-    // The shelf: shallow sand near the camera, falling away to deep water.
-    // Depth in metres = depthMin + distance * depthSlope (+ noise).
-    depthMin: 1.6,
-    depthSlope: 0.11,
-    causticStrength: 1.0,
-    seagrass: 0.55           // Posidonia meadows on the sand
+    causticDepth: 10.0,       // depth the caustic pattern is focused at
+    seagrass: 0.85           // Posidonia meadows
 }
 
-// ─── Sun ──────────────────────────────────────────────────────
-// High and a little to the right of the default view, so the water is
-// front-lit (that is what makes the shallows glow turquoise) while the
-// glitter still reaches into frame from the side.
-export const sun = {
-    elevation: 48,
-    azimuth: 152,
-    intensity: 1.35
+export const sky = {
+    latitude: 34.7,          // Petra tou Romiou
+    declination: 2,          // mid September
+    viewBearing: 262,        // compass bearing of the opening view, -Z
+
+    hour: 10.75,
+    minHour: 7,
+    maxHour: 17.95,
+
+    sunIrradiance: 20,
+
+    cloudCoverage: 0.43,
+    cloudWind: 4.5
 }
 
-// ─── Clouds ───────────────────────────────────────────────────
-export const clouds = {
-    coverage: 0.40,          // 0 = clear, 1 = overcast
-    softness: 0.24,
-    scale: 0.75,             // larger = smaller clouds
-    speed: 0.0035,
-    cirrus: 0.45
+export const rocks = {
+    // [ x, z, base height, scale, turn, tilt ]
+    placements: [
+        [  12.0, -29.0, -5.4, 16.5, 0.61,  0.04 ],
+        [  28.0, -20.0, -3.6,  8.4, 3.69, -0.10 ],
+        [  -6.5, -38.0, -2.5,  5.4, 0.96,  0.12 ],
+        [  -9.5, -29.5, -1.7,  2.5, 2.06,  0.05 ]
+    ],
+    // Square area of the height map around them
+    mapCentre: [ 10, -28 ],
+    mapSize: 84,
+    mapResolution: 320
 }
 
-// ─── Palette ──────────────────────────────────────────────────
 export const colors = {
-    // Sky — deep at the zenith, clear mid-blue, pale and hazy at the rim
-    zenith:   new THREE.Color(0.012, 0.075, 0.34),
-    sky:      new THREE.Color(0.055, 0.25,  0.66),
-    horizon:  new THREE.Color(0.42,  0.60,  0.80),
-    sunGlow:  new THREE.Color(1.00,  0.92,  0.80),
-    sun:      new THREE.Color(1.00,  0.96,  0.90),
-
-    cloudLit:    new THREE.Color(1.05, 1.03, 1.00),
-    cloudShadow: new THREE.Color(0.44, 0.52, 0.64),
-
-    // Water optics. Absorption is per metre: red goes first, which is
-    // why white sand reads turquoise through a few metres of water.
-    absorption: new THREE.Color(0.36, 0.055, 0.032),
-    deep:       new THREE.Color(0.003, 0.034, 0.105), // what infinitely deep water scatters back
-    scatter:    new THREE.Color(0.04,  0.42,  0.40),  // turquoise glow through the crests
-    sand:       new THREE.Color(0.80,  0.72,  0.56),
-    seagrass:   new THREE.Color(0.035, 0.055, 0.030)
+    // Absorption of clear coastal water per metre. Red goes first, which is
+    // why white sand turns turquoise under a few metres of it.
+    absorption: new THREE.Color(0.33, 0.052, 0.036),
+    // Fraction of light that very deep water sends back up
+    deep: new THREE.Color(0.0022, 0.0165, 0.036),
+    sand: new THREE.Color(0.66, 0.58, 0.44),
+    seagrass: new THREE.Color(0.030, 0.045, 0.022),
+    background: '#7fa3c4'
 }
 
-// ─── Quality ──────────────────────────────────────────────────
-// The frame starts inside a megapixel budget, then Quality adapts the
-// pixel ratio at runtime to hold the target frame rate.
 export const quality = {
-    megapixelBudget: 4.2,    // starting point before measurements come in
     maxPixelRatio: 2,
-    minPixelRatio: 0.6,
-    targetFps: 55,           // step resolution down below this
-    upgradeFps: 58,          // and back up when comfortably above it
-    cellSizeLow: 0.45        // coarser mesh for small / weak devices
+    targetFps: 55,
+    upgradeFps: 58,
+
+    // Chosen once at startup: phones, tablets and weak computers, the rest.
+    // `megapixels` is where the resolution starts before anything is measured.
+    levels: {
+        low: {
+            megapixels: 1.3, minPixelRatio: 0.9, antialias: false,
+            cellSize: 0.5, cellGrowth: 1.07, fftSize: 128, halfFloat: true,
+            skyWidth: 1536, cloudSteps: 72,
+            shadowSize: 1024, mirrorScale: 0.4, spray: 2000,
+            model: 'models/sea-stack-small.glb'
+        },
+        medium: {
+            megapixels: 2.4, minPixelRatio: 0.75, antialias: true,
+            cellSize: 0.42, cellGrowth: 1.062, fftSize: 128, halfFloat: true,
+            skyWidth: 2048, cloudSteps: 96,
+            shadowSize: 1024, mirrorScale: 0.4, spray: 3200,
+            model: 'models/sea-stack-small.glb'
+        },
+        high: {
+            megapixels: 4.2, minPixelRatio: 0.6, antialias: true,
+            cellSize: 0.34, cellGrowth: 1.055, fftSize: 256, halfFloat: false,
+            skyWidth: 3072, cloudSteps: 128,
+            shadowSize: 2048, mirrorScale: 0.5, spray: 5200,
+            model: 'models/sea-stack.glb'
+        }
+    }
 }
 
-// ─── Renderer ─────────────────────────────────────────────────
-export const renderer = {
-    toneMappingExposure: 1.0,
-    clearColor: '#6b98c7'
-}
-
-// ─── Camera ───────────────────────────────────────────────────
 export const camera = {
-    fov: 55,
-    near: 0.5,
+    fov: 50,
+    // Portrait screens open up vertically until they see this much sideways
+    minHorizontalFov: 42,
+    maxFov: 72,
+    near: 0.3,
     far: 20000,
-    // Just above the water, looking out to sea
-    position: new THREE.Vector3(-2.5, 4.4, 19.5),
-    target: new THREE.Vector3(0, 2.6, 0),
-    minDistance: 4,
-    maxDistance: 260,
-    maxPolarAngle: Math.PI * 0.488
+    position: new THREE.Vector3(-8, 2.9, 17),
+    target: new THREE.Vector3(-2, 4.2, -8),
+    minDistance: 6,
+    maxDistance: 220,
+    maxPolarAngle: Math.PI * 0.497,
+    // How much of the passing swell the viewer rides
+    heave: 0.45
 }

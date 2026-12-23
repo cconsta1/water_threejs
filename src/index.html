@@ -2,17 +2,38 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>Cyprus Sea</title>
-    <meta name="description"
-        content="Real-time 3D simulation of the clear turquoise sea and blue sky of the Cyprus coast, in Three.js.">
+    <meta name="description" content="Limestone stacks in clear water off the coast of Cyprus, from morning to sunset, with the sound of the waves you are looking at. Real time, in Three.js.">
+    <meta name="theme-color" content="#7fa3c4">
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+    <link rel="preload" href="/fonts/commissioner-500.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="./style.css">
 </head>
 <body>
-    <canvas class="webgl"></canvas>
+    <canvas class="webgl" role="img" aria-label="Waves breaking around pale limestone stacks in clear turquoise water. Drag to look around, scroll to move closer."></canvas>
 
-    <div class="overlay">Cyprus Sea</div>
-    <div class="fps"></div>
+    <h1 class="site-title">Cyprus Sea</h1>
+
+    <div class="scene-controls" hidden>
+        <label class="hour">
+            <span class="visually-hidden">Time of day</span>
+            <input type="range" step="0.05">
+            <output>10:45</output>
+        </label>
+
+        <button class="sound" type="button" aria-pressed="false" aria-keyshortcuts="m">
+            <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+                <path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/>
+                <path class="wave" d="M15.5 9.2a4 4 0 0 1 0 5.6"/>
+                <path class="wave" d="M18 6.7a7.5 7.5 0 0 1 0 10.6"/>
+                <path class="mute" d="M16 9.8l4.4 4.4M20.4 9.8L16 14.2"/>
+            </svg>
+            Sound
+        </button>
+    </div>
+
+    <p class="unsupported" hidden>This scene needs WebGL 2, which this browser has turned off or does not support. A current version of Chrome, Firefox, Safari or Edge will show it.</p>
 
     <script type="module" src="./script.js"></script>
 </body>

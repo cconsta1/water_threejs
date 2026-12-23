@@ -9,6 +9,8 @@ import Camera from './Camera.js'
 import Renderer from './Renderer.js'
 import World from './World/World.js'
 import Resources from './Utils/Resources.js'
+import Sound from './Audio/Sound.js'
+import Interface from './Interface.js'
 
 import sources from './sources.js'
 
@@ -24,9 +26,6 @@ export default class Experience
             return instance
         }
         instance = this
-        
-        // Global access
-        window.experience = this
 
         // Options
         this.canvas = _canvas
@@ -37,11 +36,15 @@ export default class Experience
         this.time = new Time()
         this.quality = new Quality()
         this.scene = new THREE.Scene()
-        this.resources = new Resources(sources)
+        this.resources = new Resources(sources(this.quality.settings))
         this.camera = new Camera()
         this.renderer = new Renderer()
         this.world = new World()
         this.stats = new Stats()
+
+        // For poking at the scene from the console
+        if(this.debug.active)
+            window.experience = this
 
         // Resize event
         this.sizes.on('resize', () =>
@@ -62,13 +65,32 @@ export default class Experience
         this.renderer.resize()
     }
 
+    // The world waits for its files; these need the world
+    onWorldBuilt()
+    {
+        this.sound = new Sound()
+        this.interface = new Interface()
+    }
+
     update()
     {
-        this.camera.update()
+        // Resizing the canvas clears it, so any change of resolution has to
+        // happen before the frame is drawn
+        if(this.revealed)
+            this.quality.update(this.time.rawDelta)
+
         this.world.update()
+        this.camera.update()
+        this.sound?.update()
+        this.world.prepareRender()
         this.renderer.update()
         this.stats.update()
-        this.quality.update(this.time.rawDelta)
+
+        if(!this.revealed && this.world.sky?.ready)
+        {
+            this.revealed = true
+            document.documentElement.classList.add('is-ready')
+        }
     }
 
     destroy()
@@ -76,32 +98,11 @@ export default class Experience
         this.sizes.off('resize')
         this.time.off('tick')
 
-        // Traverse the whole scene
-        this.scene.traverse((child) =>
-        {
-            // Test if it's a mesh
-            if(child instanceof THREE.Mesh)
-            {
-                child.geometry.dispose()
-
-                // Loop through the material properties
-                for(const key in child.material)
-                {
-                    const value = child.material[key]
-
-                    // Test if there is a dispose function
-                    if(value && typeof value.dispose === 'function')
-                    {
-                        value.dispose()
-                    }
-                }
-            }
-        })
-
-        this.camera.controls.dispose()
-        this.renderer.instance.dispose()
-
+        this.interface?.destroy()
+        this.sound?.destroy()
         this.world.destroy()
+        this.camera.controls.dispose()
+        this.renderer.destroy()
 
         if(this.debug.active)
             this.debug.ui.destroy()

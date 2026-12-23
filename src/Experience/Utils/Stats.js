@@ -1,13 +1,18 @@
 import Experience from '../Experience.js'
 
+// Frame rate counter, only shown with #debug
 export default class Stats
 {
     constructor()
     {
         this.experience = new Experience()
-        this.time = this.experience.time
+        if(!this.experience.debug.active)
+            return
 
-        this.element = document.querySelector('.fps')
+        this.element = document.createElement('div')
+        this.element.className = 'fps'
+        document.body.append(this.element)
+
         this.frames = 0
         this.lastSample = performance.now()
     }
@@ -20,7 +25,6 @@ export default class Stats
         this.frames++
 
         const now = performance.now()
-
         if(now - this.lastSample >= 1000)
         {
             this.element.textContent = `${this.frames} fps`

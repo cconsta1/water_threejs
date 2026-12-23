@@ -1,15 +1,11 @@
 import * as THREE from 'three'
 import Experience from '../Experience.js'
+import { renderPass } from '../Utils/FullscreenPass.js'
 import bakeVertexShader from '../Shaders/bake/vertex.glsl'
-import noiseFragmentShader from '../Shaders/bake/noise.glsl'
-import waterNormalsFragmentShader from '../Shaders/bake/waterNormals.glsl'
-import causticsFragmentShader from '../Shaders/bake/caustics.glsl'
+import noiseShader from '../Shaders/bake/noise.glsl'
+import cloudNoiseShader from '../Shaders/bake/cloudNoise.glsl'
 
-// Bakes every texture the scene needs, once, on the GPU at startup.
-//
-// The sky and sea used to evaluate dozens of octaves of simplex noise per
-// pixel per frame. The same detail baked into tileable, mipmapped textures
-// costs a handful of fetches, and the mipmaps antialias it for free.
+// Noise textures, rendered once on the GPU at startup
 export default class Textures
 {
     constructor()
@@ -17,59 +13,63 @@ export default class Textures
         this.experience = new Experience()
         this.renderer = this.experience.renderer.instance
 
-        this.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy())
-
-        this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2))
-        this.quad.frustumCulled = false
-        this.camera = new THREE.Camera()
-
-        // Noise and normals are half-float: at 8 bits the cloud edges and the
-        // sun glints, which both amplify small differences, step visibly.
-        this.noise = this.bake(noiseFragmentShader, 512, THREE.HalfFloatType)
-        this.waterNormals = this.bake(waterNormalsFragmentShader, 512, THREE.HalfFloatType)
-        this.caustics = this.bake(causticsFragmentShader, 512, THREE.UnsignedByteType)
-
-        this.quad.geometry.dispose()
+        this.setNoise()
+        this.setCloudNoise()
     }
 
-    bake(fragmentShader, size, type)
+    material(fragmentShader, uniforms = {})
     {
-        const target = new THREE.WebGLRenderTarget(size, size, {
-            wrapS: THREE.RepeatWrapping,
-            wrapT: THREE.RepeatWrapping,
-            magFilter: THREE.LinearFilter,
-            minFilter: THREE.LinearMipmapLinearFilter,
-            generateMipmaps: true,
-            depthBuffer: false,
-            type,
-            anisotropy: this.anisotropy
-        })
-
-        const material = new THREE.ShaderMaterial({
+        return new THREE.ShaderMaterial({
             vertexShader: bakeVertexShader,
             fragmentShader,
+            uniforms,
             depthTest: false,
             depthWrite: false
         })
-        this.quad.material = material
+    }
 
-        const previousTarget = this.renderer.getRenderTarget()
-        this.renderer.setRenderTarget(target)
-        this.renderer.render(this.quad, this.camera)
-        this.renderer.setRenderTarget(previousTarget)
-
+    setNoise()
+    {
+        this.noiseTarget = new THREE.WebGLRenderTarget(1024, 1024, {
+            type: THREE.HalfFloatType,
+            wrapS: THREE.RepeatWrapping,
+            wrapT: THREE.RepeatWrapping,
+            minFilter: THREE.LinearMipmapLinearFilter,
+            magFilter: THREE.LinearFilter,
+            generateMipmaps: true,
+            anisotropy: Math.min(8, this.renderer.capabilities.getMaxAnisotropy()),
+            depthBuffer: false
+        })
+        const material = this.material(noiseShader)
+        renderPass(this.renderer, material, this.noiseTarget)
         material.dispose()
 
-        // Keep the target alive: its texture is the result
-        this.targets ??= []
-        this.targets.push(target)
+        this.noise = this.noiseTarget.texture
+    }
 
-        return target.texture
+    setCloudNoise()
+    {
+        const size = 128
+        this.cloudTarget = new THREE.WebGL3DRenderTarget(size, size, size, { depthBuffer: false })
+
+        const texture = this.cloudTarget.texture
+        texture.wrapS = texture.wrapT = texture.wrapR = THREE.RepeatWrapping
+        texture.minFilter = texture.magFilter = THREE.LinearFilter
+
+        const material = this.material(cloudNoiseShader, { uSlice: { value: 0 } })
+        for(let i = 0; i < size; i++)
+        {
+            material.uniforms.uSlice.value = (i + 0.5) / size
+            renderPass(this.renderer, material, this.cloudTarget, i)
+        }
+        material.dispose()
+
+        this.cloudNoise = texture
     }
 
     destroy()
     {
-        for(const target of this.targets)
-            target.dispose()
+        this.noiseTarget.dispose()
+        this.cloudTarget.dispose()
     }
 }

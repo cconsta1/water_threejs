@@ -1,14 +1,15 @@
 import * as THREE from 'three'
 import Experience from './Experience.js'
-import { renderer as rendererConfig } from './config.js'
+import { colors } from './config.js'
+import toneMappingShader from './Shaders/includes/toneMapping.glsl'
 
-// Renders straight to the canvas. There is no post-processing chain:
-// tone mapping and the sRGB conversion happen at the end of each shader,
-// and multisampling comes from the default framebuffer.
-//
-// The previous version ran a 4x MSAA half-float target, a luminosity pass,
-// ten bloom blurs, an output pass and a grade pass — five full-screen
-// round trips through memory every frame before anything was shaded.
+// three leaves this hook for a tone curve of your own
+THREE.ShaderChunk.tonemapping_pars_fragment = THREE.ShaderChunk.tonemapping_pars_fragment
+    .replace('vec3 CustomToneMapping( vec3 color ) { return color; }', toneMappingShader)
+
+// Renders straight to the canvas, with no post-processing chain. Tone mapping
+// and the sRGB conversion run at the end of each shader, and multisampling
+// comes from the default framebuffer.
 export default class Renderer
 {
     constructor()
@@ -21,6 +22,7 @@ export default class Renderer
         this.quality = this.experience.quality
 
         this.setInstance()
+        this.setRecovery()
 
         // Adaptive resolution: Quality decides, the renderer follows
         this.quality.on('change', () =>
@@ -33,16 +35,29 @@ export default class Renderer
     {
         this.instance = new THREE.WebGLRenderer({
             canvas: this.canvas,
-            antialias: true,
+            antialias: this.quality.settings.antialias,
             stencil: false,
             powerPreference: 'high-performance'
         })
-        this.instance.toneMapping = THREE.NeutralToneMapping
-        this.instance.toneMappingExposure = rendererConfig.toneMappingExposure
+        this.instance.toneMapping = THREE.CustomToneMapping
         this.instance.outputColorSpace = THREE.SRGBColorSpace
-        this.instance.setClearColor(rendererConfig.clearColor)
+        this.instance.setClearColor(colors.background)
         this.instance.setSize(this.sizes.width, this.sizes.height)
         this.instance.setPixelRatio(this.quality.pixelRatio)
+    }
+
+    // Phones take the GPU away from pages in the background. The noise, sky
+    // and waves live only there, so start afresh when it comes back.
+    setRecovery()
+    {
+        this.onRestored = () => window.location.reload()
+        this.canvas.addEventListener('webglcontextrestored', this.onRestored)
+    }
+
+    destroy()
+    {
+        this.canvas.removeEventListener('webglcontextrestored', this.onRestored)
+        this.instance.dispose()
     }
 
     resize()

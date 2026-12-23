@@ -1,15 +1,15 @@
 import EventEmitter from './EventEmitter.js'
 import Experience from '../Experience.js'
-import { quality as qualityConfig, ocean as oceanConfig } from '../config.js'
+import { quality as qualityConfig } from '../config.js'
 
-// Keeps the frame rate up by owning the render resolution.
+// Fits the scene to the device.
 //
-// 1. A starting pixel ratio from a megapixel budget, rather than trusting
+// 1. A level, chosen once, sets how much there is to draw.
+// 2. The pixel ratio starts from a megapixel budget rather than from
 //    devicePixelRatio: a large Retina panel at 2x asks for 6-23 megapixels.
-// 2. Then it measures. Once a second it looks at the real frame rate and
-//    steps the pixel ratio down when the GPU is falling behind, or back up
-//    when there is headroom. A ratio that has already failed is remembered
-//    for a while, so it does not bounce between two levels.
+// 3. Then it measures. Once a second it steps the pixel ratio down when the
+//    GPU is falling behind, or back up when there is headroom. A ratio that
+//    has failed is remembered for a while, so it does not bounce.
 export default class Quality extends EventEmitter
 {
     constructor()
@@ -21,47 +21,60 @@ export default class Quality extends EventEmitter
         this.debug = this.experience.debug
 
         this.parameters = { ...qualityConfig }
+        this.level = this.chooseLevel()
+        this.settings = this.parameters.levels[this.level]
 
         this.frames = 0
         this.windowTime = 0
         this.headroomWindows = 0
         this.ceiling = Infinity      // last ratio known to be too slow
         this.ceilingExpires = 0
+        this.refreshCap = Infinity   // frame rate the browser will not exceed
+        this.capExpires = 0
+        this.trial = null            // the step down being judged
         this.fps = 0
         this.adaptive = true
 
         this.evaluate()
-
-        // Small screens and weak devices get a coarser sea mesh
-        this.oceanCellSize = this.megapixels < 1.2 || navigator.hardwareConcurrency <= 4
-            ? this.parameters.cellSizeLow
-            : oceanConfig.cellSize
-
         this.setDebug()
+    }
+
+    // iPads call themselves Macs, so go by the pointer and not the name
+    chooseLevel()
+    {
+        const touch = window.matchMedia('(pointer: coarse)').matches
+        if(touch)
+            return Math.min(window.screen.width, window.screen.height) < 600 ? 'low' : 'medium'
+
+        return navigator.hardwareConcurrency <= 4 ? 'medium' : 'high'
     }
 
     // Starting point, and the ceiling for upward steps
     evaluate()
     {
-        const { maxPixelRatio, minPixelRatio, megapixelBudget } = this.parameters
+        const { megapixels, minPixelRatio } = this.settings
         const area = this.sizes.width * this.sizes.height
 
-        this.maxRatio = Math.min(window.devicePixelRatio, maxPixelRatio)
-        this.megapixels = (area * this.maxRatio ** 2) / 1e6
-
-        let ratio = this.maxRatio
-        if(this.megapixels > megapixelBudget)
-            ratio = Math.max(Math.sqrt((megapixelBudget * 1e6) / area), minPixelRatio)
+        this.maxRatio = Math.min(window.devicePixelRatio, this.parameters.maxPixelRatio)
+        const budget = Math.sqrt(megapixels * 1e6 / area)
+        const ratio = Math.min(Math.max(budget, minPixelRatio), this.maxRatio)
 
         // A resize keeps whatever the measurements have settled on, if lower
         this.pixelRatio = this.pixelRatio ? Math.min(this.pixelRatio, ratio) : ratio
         this.ceiling = Infinity
+        this.trial = null
+        this.restart()
+    }
+
+    restart()
+    {
+        this.frames = 0
+        this.windowTime = 0
     }
 
     setRatio(ratio)
     {
-        const { minPixelRatio } = this.parameters
-        ratio = Math.min(Math.max(ratio, minPixelRatio), this.maxRatio)
+        ratio = Math.min(Math.max(ratio, this.settings.minPixelRatio), this.maxRatio)
 
         if(Math.abs(ratio - this.pixelRatio) < 0.01)
             return
@@ -77,8 +90,7 @@ export default class Quality extends EventEmitter
         // the GPU; drop the measurement window rather than react to it
         if(delta > 250)
         {
-            this.frames = 0
-            this.windowTime = 0
+            this.restart()
             return
         }
 
@@ -89,25 +101,39 @@ export default class Quality extends EventEmitter
             return
 
         this.fps = (this.frames * 1000) / this.windowTime
-        this.frames = 0
-        this.windowTime = 0
+        this.restart()
 
-        if(!this.adaptive)
+        if(this.adaptive)
+            this.adapt(performance.now())
+    }
+
+    adapt(now)
+    {
+        if(now > this.capExpires)
+            this.refreshCap = Infinity
+
+        if(this.trial && this.judgeTrial(now))
             return
 
-        const now = performance.now()
-        const { targetFps, upgradeFps } = this.parameters
+        const target = Math.min(this.parameters.targetFps, this.refreshCap * 0.9)
+        const upgrade = Math.min(this.parameters.upgradeFps, this.refreshCap * 0.96)
 
-        if(this.fps < targetFps)
+        if(this.fps < target)
         {
             // Pixel cost scales with ratio squared; aim straight for the target
-            const scale = Math.max(Math.sqrt(this.fps / upgradeFps), 0.7)
-            this.ceiling = this.pixelRatio
-            this.ceilingExpires = now + 20000
+            const scale = Math.max(Math.sqrt(this.fps / upgrade), 0.7)
+            const before = this.pixelRatio
             this.headroomWindows = 0
-            this.setRatio(this.pixelRatio * scale)
+            this.setRatio(before * scale)
+
+            if(this.pixelRatio < before)
+            {
+                this.trial = { ratio: before, fps: this.fps }
+                this.ceiling = before
+                this.ceilingExpires = now + 20000
+            }
         }
-        else if(this.fps >= upgradeFps && this.pixelRatio < this.maxRatio)
+        else if(this.fps >= upgrade && this.pixelRatio < this.maxRatio)
         {
             this.headroomWindows++
 
@@ -128,6 +154,25 @@ export default class Quality extends EventEmitter
         }
     }
 
+    // Fewer pixels, same frame rate: then pixels were not the problem. That
+    // is what iPhones do in Low Power Mode, which holds pages at 30fps. Give
+    // the sharpness back and take that rate as the goal for a while.
+    judgeTrial(now)
+    {
+        const { ratio, fps } = this.trial
+        this.trial = null
+
+        const fewerPixels = 1 - (this.pixelRatio / ratio) ** 2
+        if(fewerPixels < 0.15 || this.fps > fps * 1.06)
+            return false
+
+        this.refreshCap = Math.max(this.fps, fps)
+        this.capExpires = now + 60000
+        this.ceiling = Infinity
+        this.setRatio(ratio)
+        return true
+    }
+
     setDebug()
     {
         if(!this.debug.active)
@@ -138,7 +183,6 @@ export default class Quality extends EventEmitter
         folder.add(this, 'adaptive')
         folder.add(this, 'fps').listen().disable()
         folder.add(this, 'pixelRatio').listen().disable()
-        folder.add(this, 'megapixels').listen().disable()
-        folder.add(this, 'oceanCellSize').disable()
+        folder.add(this, 'level').disable()
     }
 }

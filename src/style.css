@@ -1,3 +1,22 @@
+@font-face
+{
+    font-family: 'Commissioner';
+    src: url('/fonts/commissioner-500.woff2') format('woff2');
+    font-weight: 500;
+    font-display: swap;
+}
+
+:root
+{
+    --ink: oklch(0.24 0.035 235);
+    --panel: oklch(0.24 0.035 235 / 0.72);
+    --foam: oklch(0.98 0.008 220);
+    --shallows: oklch(0.83 0.10 200);
+    --haze: #7fa3c4;
+    --edge: max(20px, env(safe-area-inset-bottom));
+    --settle: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
 *
 {
     margin: 0;
@@ -8,43 +27,278 @@
 html,
 body
 {
+    height: 100%;
     overflow: hidden;
-    background: #6b98c7;
-    font-family: 'Helvetica Neue', Arial, sans-serif;
+    overscroll-behavior: none;
+    -webkit-text-size-adjust: 100%;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-user-select: none;
+    user-select: none;
+    background: var(--haze);
+    color: var(--foam);
+    font: 500 0.9375rem/1.2 'Commissioner', 'Gill Sans', 'Trebuchet MS', sans-serif;
 }
 
+[hidden]
+{
+    display: none !important;
+}
+
+.visually-hidden
+{
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+
+/* The first clouds take a moment to draw; the scene clears out of the haze */
 .webgl
 {
     position: fixed;
-    top: 0;
-    left: 0;
-    outline: none;
+    inset: 0;
     display: block;
     touch-action: none;
+    cursor: grab;
+    opacity: 0;
+    filter: blur(14px);
+    transition: opacity 1.6s var(--settle), filter 2.2s var(--settle);
 }
 
-.overlay
+.webgl:active
+{
+    cursor: grabbing;
+}
+
+.is-ready .webgl
+{
+    opacity: 1;
+    filter: none;
+}
+
+.site-title
 {
     position: fixed;
-    bottom: 24px;
-    left: 50%;
-    transform: translateX(-50%);
-    color: rgba(255, 255, 255, 0.55);
-    font-size: 11px;
-    letter-spacing: 3px;
-    text-transform: uppercase;
+    left: max(20px, env(safe-area-inset-left));
+    bottom: var(--edge);
+    height: 44px;
+    display: flex;
+    align-items: center;
+    padding: 0 16px;
+    border-radius: 6px;
+    background: var(--panel);
+    font: inherit;
     pointer-events: none;
     user-select: none;
+}
+
+.scene-controls
+{
+    position: fixed;
+    right: max(20px, env(safe-area-inset-right));
+    bottom: var(--edge);
+    display: flex;
+    gap: 8px;
+    transition: opacity 0.5s var(--settle);
+}
+
+.site-title
+{
+    transition: opacity 0.5s var(--settle);
+}
+
+.scene-controls.is-idle,
+body:has(.scene-controls.is-idle) .site-title
+{
+    opacity: 0;
+    transition-duration: 1.4s;
+}
+
+.hour,
+.sound
+{
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    height: 44px;
+    padding: 0 16px;
+    border: 0;
+    border-radius: 6px;
+    background: var(--panel);
+    color: inherit;
+    font: inherit;
+}
+
+.hour output
+{
+    min-width: 5ch;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+
+.hour input
+{
+    appearance: none;
+    width: clamp(110px, 18vw, 220px);
+    height: 44px;
+    background: none;
+    cursor: pointer;
+}
+
+.hour input::-webkit-slider-runnable-track
+{
+    height: 2px;
+    background: var(--foam);
+}
+
+.hour input::-moz-range-track
+{
+    height: 2px;
+    background: var(--foam);
+}
+
+.hour input::-webkit-slider-thumb
+{
+    appearance: none;
+    width: 18px;
+    height: 18px;
+    margin-top: -8px;
+    border-radius: 50%;
+    background: var(--foam);
+}
+
+.hour input::-moz-range-thumb
+{
+    width: 18px;
+    height: 18px;
+    border: 0;
+    border-radius: 50%;
+    background: var(--foam);
+}
+
+.sound
+{
+    padding-left: 12px;
+    cursor: pointer;
+    transition: background-color 0.25s, color 0.25s;
+}
+
+.sound:hover
+{
+    background: var(--ink);
+}
+
+.sound.is-on
+{
+    background: var(--foam);
+    color: var(--ink);
+}
+
+.sound svg
+{
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.75;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.sound:not(.is-on) .wave,
+.sound.is-on .mute
+{
+    display: none;
+}
+
+:focus-visible
+{
+    outline: 2px solid var(--foam);
+    outline-offset: 3px;
+}
+
+.hour:has(:focus-visible)
+{
+    outline: 2px solid var(--foam);
+    outline-offset: 3px;
+}
+
+.hour input:focus-visible
+{
+    outline: none;
+}
+
+.unsupported
+{
+    position: fixed;
+    inset: 0;
+    display: grid;
+    place-content: center;
+    padding: 24px;
+    background: var(--ink);
+    line-height: 1.5;
+    max-width: none;
 }
 
 .fps
 {
     position: fixed;
     top: 16px;
-    right: 20px;
-    color: rgba(255, 255, 255, 0.5);
-    font-size: 11px;
-    font-family: monospace;
+    left: 20px;
+    padding: 4px 8px;
+    background: var(--panel);
+    font-size: 0.8125rem;
+    font-variant-numeric: tabular-nums;
     pointer-events: none;
-    user-select: none;
+}
+
+/* Fingers need a bigger handle */
+@media (pointer: coarse)
+{
+    .hour input,
+    .sound
+    {
+        touch-action: manipulation;
+    }
+
+    .hour input::-webkit-slider-thumb
+    {
+        width: 28px;
+        height: 28px;
+        margin-top: -13px;
+    }
+}
+
+@media (max-width: 560px)
+{
+    .site-title
+    {
+        bottom: auto;
+        top: max(20px, env(safe-area-inset-top));
+    }
+
+    .scene-controls
+    {
+        left: 20px;
+    }
+
+    .hour
+    {
+        flex: 1;
+    }
+
+    .hour input
+    {
+        flex: 1;
+        width: 0;
+    }
+}
+
+@media (prefers-reduced-motion: reduce)
+{
+    .webgl
+    {
+        filter: none;
+        transition: opacity 0.4s;
+    }
 }

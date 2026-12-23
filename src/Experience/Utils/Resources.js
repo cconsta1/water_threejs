@@ -1,4 +1,3 @@
-import * as THREE from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import EventEmitter from './EventEmitter.js'
 
@@ -8,82 +7,16 @@ export default class Resources extends EventEmitter
     {
         super()
 
-        this.sources = sources
-
         this.items = {}
-        this.toLoad = this.sources.length
-        this.loaded = 0
+        this.loaders = { gltfModel: new GLTFLoader() }
 
-        this.setLoaders()
-        this.startLoading()
-    }
-
-    setLoaders()
-    {
-        this.loaders = {}
-        this.loaders.gltfLoader = new GLTFLoader()
-        this.loaders.textureLoader = new THREE.TextureLoader()
-        this.loaders.cubeTextureLoader = new THREE.CubeTextureLoader()
-    }
-
-    startLoading()
-    {
-        // Nothing to load: report ready on the next tick, so listeners
-        // registered right after construction still catch the event
-        if(this.toLoad === 0)
-        {
-            window.requestAnimationFrame(() =>
-            {
-                this.trigger('ready')
-            })
-            return
-        }
-
-        // Load each source
-        for(const source of this.sources)
-        {
-            if(source.type === 'gltfModel')
-            {
-                this.loaders.gltfLoader.load(
-                    source.path,
-                    (file) =>
-                    {
-                        this.sourceLoaded(source, file)
-                    }
-                )
-            }
-            else if(source.type === 'texture')
-            {
-                this.loaders.textureLoader.load(
-                    source.path,
-                    (file) =>
-                    {
-                        this.sourceLoaded(source, file)
-                    }
-                )
-            }
-            else if(source.type === 'cubeTexture')
-            {
-                this.loaders.cubeTextureLoader.load(
-                    source.path,
-                    (file) =>
-                    {
-                        this.sourceLoaded(source, file)
-                    }
-                )
-            }
-        }
-    }
-
-    sourceLoaded(source, file)
-    {
-        this.items[source.name] = file
-
-        this.loaded++
-
-        if(this.loaded === this.toLoad)
-        {
-            this.trigger('ready')
-        }
+        // A file that fails to load is left out rather than holding up the
+        // rest of the scene
+        const loads = sources.map(({ name, type, path }) =>
+            this.loaders[type].loadAsync(path)
+                .then((file) => { this.items[name] = file })
+                .catch((error) => { console.warn(`Could not load ${path}`, error) })
+        )
+        Promise.all(loads).then(() => this.trigger('ready'))
     }
 }
