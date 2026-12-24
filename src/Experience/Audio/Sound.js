@@ -1,15 +1,15 @@
 import * as THREE from 'three'
 import Experience from '../Experience.js'
 import EventEmitter from '../Utils/EventEmitter.js'
-import SeaSound from './SeaSound.js'
+import SeaSound, { LOOK_AHEAD } from './SeaSound.js'
 
 const STORAGE_KEY = 'cyprus-sea:sound'
 
-// Turns the sea sound on and off, and feeds it the waves every frame.
+// Turns the sound of the sea on and off, and tells it what the waves are
+// about to do.
 //
-// Browsers only allow audio after a gesture, and nobody likes a page that
-// starts making noise by itself, so it waits for the button. A visitor who
-// had it on last time gets it back with their first click or key press.
+// Browsers only allow audio after a gesture. Touching the water is one, so
+// that is what starts it, unless the visitor turned it off last time.
 export default class Sound extends EventEmitter
 {
     constructor()
@@ -18,15 +18,17 @@ export default class Sound extends EventEmitter
 
         this.experience = new Experience()
         this.camera = this.experience.camera.instance
-        this.surf = this.experience.world.surf
+        this.world = this.experience.world
+        this.surf = this.world.surf
+        this.spectrum = this.surf.spectrum
         this.enabled = false
         this.forward = new THREE.Vector3()
+        this.ahead = []
+        this.lastCrest = -Infinity
 
-        this.surf.on('break', (hit) =>
-        {
-            if(this.enabled && this.context.state === 'running')
-                this.sea.crash(hit)
-        })
+        this.surf.on('break', (hit) => this.playing && this.sea.crash(hit))
+        this.world.touch.on('press', (at) => this.playing && this.sea.splash(at))
+        this.world.touch.on('stir', (at) => this.playing && this.sea.splash(at))
 
         this.onVisibility = () =>
         {
@@ -48,7 +50,12 @@ export default class Sound extends EventEmitter
         }
         window.addEventListener('pointerup', this.onTouch)
 
-        this.restore()
+        this.awaitGesture()
+    }
+
+    get playing()
+    {
+        return this.enabled && this.sea && this.context.state === 'running'
     }
 
     remember(value)
@@ -57,29 +64,51 @@ export default class Sound extends EventEmitter
         catch { /* storage is blocked: the choice just is not kept */ }
     }
 
-    restore()
+    awaitGesture()
     {
-        let saved = null
-        try { saved = localStorage.getItem(STORAGE_KEY) }
-        catch { return }
-        if(saved !== 'on')
-            return
+        try
+        {
+            if(localStorage.getItem(STORAGE_KEY) === 'off')
+                return
+        }
+        catch { /* no memory of it: start as usual */ }
 
         this.onFirstGesture = (event) =>
         {
+            // Only the water itself. The button does its own toggling.
+            if(event.target !== this.experience.canvas)
+                return
             this.forgetGesture()
-            // The button and its shortcut do their own toggling
-            if(!event.target.closest?.('.sound') && event.key?.toLowerCase() !== 'm')
-                this.toggle(true)
+            this.toggle(true)
         }
         window.addEventListener('pointerup', this.onFirstGesture)
-        window.addEventListener('keydown', this.onFirstGesture)
     }
 
     forgetGesture()
     {
         window.removeEventListener('pointerup', this.onFirstGesture)
-        window.removeEventListener('keydown', this.onFirstGesture)
+    }
+
+    // The recordings are only fetched once someone wants to hear them
+    async load()
+    {
+        const decode = async (path) =>
+        {
+            const response = await fetch(path)
+            if(!response.ok)
+                throw new Error(`${path}: ${response.status}`)
+            const bytes = await response.arrayBuffer()
+            // Older Safari only has the callback version
+            return new Promise((resolve, reject) => this.context.decodeAudioData(bytes, resolve, reject))
+        }
+        const [ bed, foam, waves ] = await Promise.all(
+            [ 'night-sea', 'foam', 'waves' ].map((name) => decode(`sound/${name}.mp3`)))
+        if(this.context.state === 'closed')
+            return
+
+        this.sea = new SeaSound(this.context, { bed, foam, waves })
+        if(this.enabled)
+            this.sea.fade(1, 3.5)
     }
 
     toggle(enabled = !this.enabled)
@@ -87,12 +116,7 @@ export default class Sound extends EventEmitter
         if(enabled === this.enabled)
             return
 
-        if(enabled && !this.context)
-        {
-            this.context = new AudioContext()
-            this.sea = new SeaSound(this.context)
-        }
-
+        this.forgetGesture()
         this.enabled = enabled
         clearTimeout(this.sleep)
 
@@ -100,15 +124,23 @@ export default class Sound extends EventEmitter
         if(navigator.audioSession)
             navigator.audioSession.type = enabled ? 'playback' : 'auto'
 
+        this.context ??= new AudioContext()
         if(enabled)
         {
             this.context.resume()
-            this.sea.fade(0.9, 1.8)
+            this.sea?.fade(1, 2)
+            this.loading ??= this.load().catch((error) =>
+            {
+                console.warn('Could not load the sound of the sea', error)
+                this.loading = null
+                this.enabled = false
+                this.trigger('change')
+            })
         }
         else
         {
-            this.sea.fade(0, 0.5)
-            this.sleep = setTimeout(() => this.context.suspend(), 900)
+            this.sea?.fade(0, 0.6)
+            this.sleep = setTimeout(() => this.context.suspend(), 1000)
         }
 
         this.remember(enabled ? 'on' : 'off')
@@ -117,12 +149,37 @@ export default class Sound extends EventEmitter
 
     update()
     {
-        if(!this.enabled || this.context.state !== 'running')
+        if(!this.playing)
+        {
+            this.ahead.length = 0
             return
+        }
 
         this.camera.getWorldDirection(this.forward)
         this.sea.setListener(this.camera.position, this.forward)
-        this.sea.update(this.surf)
+        this.sea.update(this.surf.viewer.height / this.surf.deviation, this.experience.time.delta * 0.001)
+        this.watchForCrests()
+    }
+
+    // Reads the sea where the viewer floats, a few seconds from now. When it
+    // stops rising there, a crest is on its way.
+    watchForCrests()
+    {
+        const seconds = this.world.waveField.seconds
+        const height = this.spectrum.predict(this.surf.viewer, seconds + LOOK_AHEAD) / this.surf.deviation
+        this.ahead.push({ seconds, height })
+        if(this.ahead.length > 3)
+            this.ahead.shift()
+        if(this.ahead.length < 3)
+            return
+
+        const [ before, top, after ] = this.ahead
+        const crested = top.height >= before.height && top.height > after.height
+        if(!crested || top.height < 0.45 || seconds - this.lastCrest < 3)
+            return
+
+        this.lastCrest = seconds
+        this.sea.crest(top.height, LOOK_AHEAD - (seconds - top.seconds))
     }
 
     destroy()

@@ -17,7 +17,7 @@
     "lil-gui": "^0.20.0",
     "three": "^0.174.0"
   },
-  "description": "Limestone sea stacks in clear water off Cyprus, with sound driven by the waves. Three.js and WebGL 2.",
+  "description": "The sea at Petra tou Romiou, Cyprus, as it is right now. Three.js and WebGL 2, with recordings that follow the waves.",
   "license": "MIT",
   "author": "Charalambos Constantinou"
 }

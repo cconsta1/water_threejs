@@ -3,13 +3,12 @@ uniform float uTiles[3];
 uniform float uWaveTexels;
 uniform float uCellSize;
 uniform float uCellGrowth;
+uniform vec3 uKeyDirection;
 
 varying vec3 vWorldPosition;
 varying vec2 vSurface;   // where this point sits before the waves move it
 varying float vHeight;
-varying float vSunClear;
-
-uniform vec3 uSunDirection;
+varying float vKeyClear; // how much of the key light the clouds let through
 
 #include ../includes/skyMap.glsl
 
@@ -33,7 +32,7 @@ void main()
     vSurface = position.xz;
     vWorldPosition = position + offset;
     vHeight = offset.y;
-    vSunClear = smoothstep(0.0, 0.7, skyRadiance(uSunDirection, 3.0).a);
+    vKeyClear = smoothstep(0.0, 0.7, skyRadiance(uKeyDirection, 3.0).a);
 
     gl_Position = projectionMatrix * viewMatrix * vec4(vWorldPosition, 1.0);
 }

@@ -2,10 +2,10 @@ import Experience from '../Experience.js'
 import EventEmitter from '../Utils/EventEmitter.js'
 
 // Watches the waves at the places that matter: where the viewer floats and
-// where the swell runs into the stacks. Everything that has to happen in
+// where the swell runs into the rock. Everything that has to happen in
 // time with the sea (camera, spray, sound) listens here, so they agree.
 //
-// Triggers 'break' with { point, energy } when a crest hits a stack.
+// Triggers 'break' with { point, energy } when a crest hits the rock.
 export default class Surf extends EventEmitter
 {
     constructor(spectrum, breakPoints)
@@ -15,7 +15,7 @@ export default class Surf extends EventEmitter
         this.spectrum = spectrum
         this.deviation = spectrum.deviation
 
-        this.viewer = { height: 0, speed: 0 }
+        this.viewer = spectrum.place(0, 0, { height: 0, speed: 0 })
         this.points = breakPoints.map((point) =>
             spectrum.place(point.x, point.z, { ...point, height: 0, speed: 0, risen: true, rest: 0 }))
     }

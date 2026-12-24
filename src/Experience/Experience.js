@@ -3,6 +3,7 @@ import * as THREE from 'three'
 import Debug from './Utils/Debug.js'
 import Sizes from './Utils/Sizes.js'
 import Time from './Utils/Time.js'
+import Clock from './Utils/Clock.js'
 import Stats from './Utils/Stats.js'
 import Quality from './Utils/Quality.js'
 import Camera from './Camera.js'
@@ -34,6 +35,7 @@ export default class Experience
         this.debug = new Debug()
         this.sizes = new Sizes()
         this.time = new Time()
+        this.clock = new Clock()
         this.quality = new Quality()
         this.scene = new THREE.Scene()
         this.resources = new Resources(sources(this.quality.settings))
@@ -82,13 +84,19 @@ export default class Experience
         this.world.update()
         this.camera.update()
         this.sound?.update()
-        this.world.prepareRender()
-        this.renderer.update()
+        this.interface?.update()
+        // Half a world would be drawn with half its textures
+        if(this.world.built)
+        {
+            this.world.prepareRender()
+            this.renderer.update()
+        }
         this.stats.update()
 
         if(!this.revealed && this.world.sky?.ready)
         {
             this.revealed = true
+            this.renderer.settled()
             document.documentElement.classList.add('is-ready')
         }
     }

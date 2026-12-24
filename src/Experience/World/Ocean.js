@@ -85,8 +85,17 @@ export default class Ocean
 
     setMaterial()
     {
-        const { sky, rocks, waveField, textures } = this.world
-        const { extent, depthMin, depthSlope, seagrass, cellSize, cellGrowth } = this.parameters
+        const { sky, rocks, wash, waveField, textures } = this.world
+        const { pebbles, foam } = this.experience.resources.items
+        const anisotropy = Math.min(8, this.experience.renderer.instance.capabilities.getMaxAnisotropy())
+        for(const texture of [ pebbles, foam ])
+        {
+            if(!texture)
+                continue
+            texture.wrapS = texture.wrapT = THREE.RepeatWrapping
+            texture.anisotropy = anisotropy
+        }
+        const { extent, depthMin, depthSlope, cellSize, cellGrowth } = this.parameters
 
         this.material = new THREE.ShaderMaterial({
             vertexShader: oceanVertexShader,
@@ -98,8 +107,15 @@ export default class Ocean
                 ...sky.mapUniforms,
                 ...waveField.uniforms,
                 ...rocks.uniforms,
+                ...rocks.mirrorUniforms,
+                ...rocks.shadowUniforms,
+                ...wash.uniforms,
 
                 uTime: { value: 0 },
+                uSparkle: sky.sparkle,
+                uPebbles: { value: pebbles ?? null },
+                uFoamMap: { value: foam ?? null },
+                uFoamTile: { value: this.parameters.foamTile },
                 uNoiseMap: { value: textures.noise },
                 uSlopeVariance: { value: waveField.spectrum.slopeVariance },
                 uCellSize: { value: cellSize },
@@ -107,10 +123,8 @@ export default class Ocean
                 uHorizonFade: { value: new THREE.Vector2(extent * 0.6, extent * 0.97) },
                 uDepthMin: { value: depthMin },
                 uDepthSlope: { value: depthSlope },
-                uSeagrass: { value: seagrass },
                 uAbsorption: { value: colors.absorption },
                 uDeepColor: { value: colors.deep },
-                uSandColor: { value: colors.sand },
                 uSeagrassColor: { value: colors.seagrass }
             }
         })
@@ -141,10 +155,10 @@ export default class Ocean
 
         bindUniform('depthMin', 'uDepthMin', 0.5, 20, 0.1)
         bindUniform('depthSlope', 'uDepthSlope', 0, 0.5, 0.001)
-        bindUniform('seagrass', 'uSeagrass', 0, 1, 0.01)
+        bindUniform('foamTile', 'uFoamTile', 1, 20, 0.1)
 
         const colorFolder = this.debugFolder.addFolder('colors').close()
-        for(const key of ['absorption', 'deep', 'sand', 'seagrass'])
+        for(const key of [ 'absorption', 'deep', 'seagrass' ])
             colorFolder.addColor(colors, key)
     }
 

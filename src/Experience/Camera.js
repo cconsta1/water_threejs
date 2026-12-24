@@ -20,7 +20,7 @@ export default class Camera
         this.setControls()
     }
 
-    // The same stretch of coast has to fit an upright phone
+    // The rocks have to fit an upright phone
     fittingFov()
     {
         const { fov, minHorizontalFov, maxFov } = cameraConfig
@@ -38,7 +38,6 @@ export default class Camera
             cameraConfig.far
         )
         this.instance.position.copy(cameraConfig.position)
-        this.instance.lookAt(cameraConfig.target)
         this.scene.add(this.instance)
     }
 
@@ -50,7 +49,8 @@ export default class Camera
         // after the mouse stops, which feels like lag.
         this.controls.enableDamping = true
         this.controls.dampingFactor = 0.14
-        this.controls.rotateSpeed = 0.75
+        // A finger also stirs the water, so it turns the view less
+        this.controls.rotateSpeed = window.matchMedia('(pointer: coarse)').matches ? 0.42 : 0.6
         this.controls.zoomSpeed = 1.1
 
         // The sea mesh is centred here; panning away would leave its detail
@@ -59,9 +59,10 @@ export default class Camera
         this.controls.minDistance = cameraConfig.minDistance
         this.controls.maxDistance = cameraConfig.maxDistance
 
-        // Stop the camera dipping below the waterline
+        this.controls.minPolarAngle = cameraConfig.minPolarAngle
         this.controls.maxPolarAngle = cameraConfig.maxPolarAngle
         this.controls.target.copy(cameraConfig.target)
+        this.controls.update()
     }
 
     resize()
@@ -77,26 +78,30 @@ export default class Camera
         this.instance.position.y -= this.heave + this.lift
         this.controls.update()
 
-        const { surf, rocks } = this.experience.world
+        const { surf, rocks, built } = this.experience.world
         const ease = 1 - Math.exp(-this.experience.time.delta * 0.006)
+        if(!built)
+            return
 
-        if(rocks)
-        {
-            // Climb over the stacks rather than pass through them
-            const { x, y, z } = this.instance.position
-            const target = Math.max(rocks.clearance(x, z) - y, 0)
-            this.lift = Math.max(this.lift + (target - this.lift) * ease, target * 0.98)
-        }
-
-        if(surf && !this.stillness.matches)
+        if(!this.stillness.matches)
         {
             // Up close the viewer floats; from far away they are flying
             const distance = this.controls.getDistance()
-            const afloat = 1 - THREE.MathUtils.smoothstep(distance, 45, 110)
+            const afloat = 1 - THREE.MathUtils.smoothstep(distance, 40, 70)
             const target = surf.viewer.height * cameraConfig.heave * afloat
             this.heave += (target - this.heave) * ease
         }
-        this.instance.position.y += this.heave + this.lift
+
+        // Stay above the water, crests included, and climb over the rocks
+        // rather than pass through them
+        const { x, y, z } = this.instance.position
+        const lowest = Math.max(rocks.clearance(x, z), cameraConfig.clearance + Math.max(surf.viewer.height, 0) - this.heave)
+        const target = Math.max(lowest - y, 0)
+        this.lift = Math.max(this.lift + (target - this.lift) * ease, target * 0.96)
+        this.instance.position.y += this.lift
+        if(this.lift > 0.001)
+            this.instance.lookAt(this.controls.target)
+        this.instance.position.y += this.heave
         this.instance.updateMatrixWorld()
     }
 }

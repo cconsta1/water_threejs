@@ -1,8 +1,8 @@
 // General-purpose tileable noise
-//   R  broad     cloud cover, depth of the sand
-//   G  medium    cirrus, seagrass patches
-//   B  sand      wind-blown ripples and grain
-//   A  foam      a net of bubbles, bright on the filaments
+//   R  broad     cloud cover, depth of the sea bed
+//   G  medium    cirrus, cloud heights, seagrass patches
+//   B  sand      wind-blown ripples and grain, grit on the rocks
+//   A  foam      a net of cells, for the pits in the rocks
 varying vec2 vUv;
 
 #include ../includes/tileableNoise.glsl

@@ -215,6 +215,13 @@ export default class Spectrum
         return probe
     }
 
+    // Height of the surface at a placed point at some other time
+    predict(probe, time)
+    {
+        return this.modes.reduce((height, { omega }, i) =>
+            height + probe.real[i] * Math.cos(omega * time) + probe.imaginary[i] * Math.sin(omega * time), 0)
+    }
+
     // Height of the surface at a placed point, and its vertical speed
     read(probe)
     {

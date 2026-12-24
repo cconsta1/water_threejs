@@ -1,28 +1,27 @@
 import Experience from './Experience.js'
-import { sky as skyConfig } from './config.js'
 
-const IDLE_AFTER = 4000
+const IDLE_AFTER = 5000
 
-// The sound button and the time of day. Both step back when the visitor is
-// just watching, and return with any movement or key.
+// All there is between the visitor and the sea: the time it is in Cyprus,
+// and a switch for the sound. Both fade away when nobody is using them.
 export default class Interface
 {
     constructor()
     {
         this.experience = new Experience()
         this.sound = this.experience.sound
-        this.sky = this.experience.world.sky
+        this.clock = this.experience.clock
         this.controller = new AbortController()
 
-        this.element = document.querySelector('.scene-controls')
+        this.element = document.querySelector('.controls')
+        this.time = document.querySelector('.time')
         this.soundButton = document.querySelector('.sound')
-        this.slider = document.querySelector('.hour input')
-        this.readout = document.querySelector('.hour output')
+        this.soundState = this.soundButton.querySelector('span')
 
-        this.setSound()
-        this.setHour()
-        this.setIdle()
         this.element.hidden = false
+        this.setSound()
+        this.setIdle()
+        this.update()
     }
 
     listen(target, name, callback)
@@ -35,7 +34,7 @@ export default class Interface
         const show = () =>
         {
             this.soundButton.setAttribute('aria-pressed', this.sound.enabled)
-            this.soundButton.classList.toggle('is-on', this.sound.enabled)
+            this.soundState.textContent = this.sound.enabled ? 'on' : 'off'
         }
         this.listen(this.soundButton, 'click', () => this.sound.toggle())
         this.listen(window, 'keydown', (event) =>
@@ -47,27 +46,6 @@ export default class Interface
         show()
     }
 
-    setHour()
-    {
-        const show = () =>
-        {
-            const minutes = Math.round(this.slider.value * 60)
-            const text = `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')}`
-            this.readout.textContent = text
-            this.slider.setAttribute('aria-valuetext', text)
-        }
-
-        this.slider.min = skyConfig.minHour
-        this.slider.max = skyConfig.maxHour
-        this.slider.value = this.sky.hour
-        this.listen(this.slider, 'input', () =>
-        {
-            this.sky.setHour(Number(this.slider.value))
-            show()
-        })
-        show()
-    }
-
     setIdle()
     {
         const wake = () =>
@@ -76,15 +54,25 @@ export default class Interface
             clearTimeout(this.timer)
             this.timer = setTimeout(() =>
             {
-                if(!this.element.matches(':hover, :focus-within'))
+                if(!this.element.querySelector(':hover, :focus-visible'))
                     this.element.classList.add('is-idle')
             }, IDLE_AFTER)
         }
         for(const name of [ 'pointermove', 'pointerdown', 'keydown', 'focusin' ])
             this.listen(window, name, wake)
+        wake()
+    }
 
-        // Stay put until the visitor has found their way in
-        this.listen(window, 'pointerdown', wake)
+    update()
+    {
+        // Formatting a date is slow, and the minute rarely changes
+        const minute = Math.floor(this.clock.now() / 60000)
+        if(minute === this.minute)
+            return
+        this.minute = minute
+        const label = this.clock.label()
+        this.time.textContent = label
+        this.time.setAttribute('datetime', label)
     }
 
     destroy()

@@ -1,7 +1,5 @@
-// Clear water over sand. The view ray is bent through the surface down to
-// the bed, the bed is lit by sunlight that came down through the same water,
-// and both trips are filtered by absorption. The colour of the sea is the
-// result; nothing here is painted turquoise.
+// Clear coastal water. The surface mirrors the sky and the rocks, light goes
+// down to the pebbles and comes back green, and foam lies on top of it all.
 uniform sampler2D uDisplacement[3];
 uniform sampler2D uDerivative[3];
 uniform float uTiles[3];
@@ -9,68 +7,44 @@ uniform float uWaveTexels;
 uniform float uSlopeVariance[3];
 uniform sampler2D uCaustics;
 uniform sampler2D uNoiseMap;
+uniform sampler2D uPebbles;
+uniform sampler2D uFoamMap;
+uniform float uFoamTile;
 
-uniform vec3 uSunDirection;
-uniform vec3 uSunRadiance;
+uniform vec3 uKeyDirection;
+uniform vec3 uKeyRadiance;
 uniform vec3 uSkyIrradiance;
 
-uniform sampler2D uRockMap;
-uniform vec4 uRockArea;
 uniform sampler2D uRockMirror;
 uniform mat4 uRockMirrorMatrix;
 
+uniform float uWashTexel;
+uniform float uSparkle;
 uniform float uTime;
 uniform vec2 uHorizonFade;
 uniform float uDepthMin;
 uniform float uDepthSlope;
-uniform float uSeagrass;
 uniform vec3 uAbsorption;
 uniform vec3 uDeepColor;
-uniform vec3 uSandColor;
 uniform vec3 uSeagrassColor;
 
 varying vec3 vWorldPosition;
 varying vec2 vSurface;
 varying float vHeight;
-varying float vSunClear;   // how much of the sun the clouds let through
+varying float vKeyClear;
 
 #include ../includes/skyMap.glsl
+#include ../includes/rocks.glsl
+#include ../includes/rockShadow.glsl
+#include ../includes/wash.glsl
 
 #define PI 3.14159265359
 
 float seabedDepth(vec2 xz)
 {
-    float undulation = texture2D(uNoiseMap, xz * 0.0021 + 0.13).r * 2.0 - 1.0;
+    float undulation = texture2D(uNoiseMap, xz * 0.0031 + 0.13).r * 2.0 - 1.0;
     float reach = length(xz * vec2(0.8, 1.0));
-    return max(uDepthMin + reach * uDepthSlope + undulation * (1.6 + reach * 0.06), 0.9);
-}
-
-// Height of the rock, distance to its waterline, softened height
-vec3 rockAt(vec2 xz)
-{
-    vec2 uv = (xz - uRockArea.xy) / uRockArea.z + 0.5;
-    vec2 edge = min(uv, 1.0 - uv);
-    if(min(edge.x, edge.y) <= 0.0)
-        return vec3(-50.0, 60.0, -3.0);
-    return textureLod(uRockMap, uv, 0.0).rgb;
-}
-
-// Shadow of the stacks on the water, by walking the height map to the sun
-float rockShadow(vec3 p)
-{
-    float light = 1.0;
-    float t = 0.9;
-    for(int i = 0; i < 18; i++)
-    {
-        vec3 q = p + uSunDirection * t;
-        if(q.y > 14.0 || light < 0.02)
-            break;
-        vec3 rock = rockAt(q.xz);
-        float blur = 0.7 + t * 0.03;
-        light = min(light, 1.0 - smoothstep(-blur, blur, rock.z - q.y));
-        t += max(rock.y * 0.9, 0.75 + t * 0.02);
-    }
-    return light;
+    return max(uDepthMin + reach * uDepthSlope + undulation * (0.9 + reach * 0.05), 0.8);
 }
 
 // Smith masking for a rough sea, for one direction
@@ -80,20 +54,58 @@ float masking(float cosine, float alpha)
     return 2.0 * cosine / (cosine + sqrt(a2 + (1.0 - a2) * cosine * cosine));
 }
 
+// Pebbles with patches of sand between them, and meadows of Posidonia where
+// it is deep enough for them
+vec3 bedColor(vec2 p, float depth, float rock, float lod)
+{
+    vec4 broad = texture2D(uNoiseMap, p * 0.0125 + 0.4);
+    vec3 grain = texture2D(uNoiseMap, p * 0.055).rgb;
+
+    // The same stones laid twice, turned, so that the tile does not show
+    vec3 one = textureLod(uPebbles, p / 2.6, lod).rgb;
+    vec3 two = textureLod(uPebbles, mat2(0.80, 0.60, -0.60, 0.80) * p / 4.1 + 0.37, lod - 0.65).rgb;
+    vec3 pebbles = mix(one, two, smoothstep(0.46, 0.54, broad.g + (grain.g - 0.5) * 0.3));
+    pebbles = pow(pebbles, vec3(1.9)) * vec3(1.75, 1.66, 1.50);
+
+    vec3 sand = vec3(0.60, 0.53, 0.41) * (0.74 + 0.52 * grain.b);
+    vec3 color = mix(pebbles, sand, smoothstep(0.46, 0.62, broad.r + (grain.g - 0.5) * 0.25) * 0.85);
+
+    float meadow = texture2D(uNoiseMap, p * 0.0065 + 0.5).g + (grain.g - 0.5) * 0.28;
+    meadow = smoothstep(0.54, 0.62, meadow) * smoothstep(3.0, 5.0, depth);
+    color = mix(color, uSeagrassColor * (0.5 + grain.g), meadow * 0.85);
+
+    // Boulders and weed around the feet of the rocks
+    float stone = smoothstep(2.8, 0.2, rock + (grain.g - 0.5) * 5.0);
+    return mix(color, vec3(0.105, 0.095, 0.062) * (0.4 + 1.2 * grain.b), stone * 0.85);
+}
+
 void main()
 {
     vec3 toCamera = cameraPosition - vWorldPosition;
     float viewDistance = length(toCamera);
     vec3 V = toCamera / viewDistance;
-    vec3 L = uSunDirection;
+    vec3 L = uKeyDirection;
     vec2 xz = vWorldPosition.xz;
 
     // Surface slope, summed over the three tiles
-    vec4 d0 = texture2D(uDerivative[0], vSurface / uTiles[0]);
-    vec4 d1 = texture2D(uDerivative[1], vSurface / uTiles[1]);
-    vec4 d2 = texture2D(uDerivative[2], vSurface / uTiles[2]);
-    vec4 d = d0 + d1 + d2;
+    vec4 d = texture2D(uDerivative[0], vSurface / uTiles[0])
+        + texture2D(uDerivative[1], vSurface / uTiles[1])
+        + texture2D(uDerivative[2], vSurface / uTiles[2]);
     vec2 slope = d.xy / max(1.0 + d.zw, 0.35);
+
+    // Ripples from whatever has touched the water
+    vec2 washAt = washUv(xz);
+    float within = washWithin(washAt);
+    vec4 wash = vec4(0.0);
+    if(within > 0.0)
+    {
+        wash = textureLod(uWashMap, washAt, 0.0) * within;
+        float cell = uWashTexel * uWashArea.z * 2.0;
+        slope += within * vec2(
+            textureLod(uWashMap, washAt + vec2(uWashTexel, 0.0), 0.0).r - textureLod(uWashMap, washAt - vec2(uWashTexel, 0.0), 0.0).r,
+            textureLod(uWashMap, washAt + vec2(0.0, uWashTexel), 0.0).r - textureLod(uWashMap, washAt - vec2(0.0, uWashTexel), 0.0).r
+        ) / cell;
+    }
 
     // Waves smaller than a pixel vanish from the slope but still scatter
     // light, so what the filtering removed comes back as roughness
@@ -120,96 +132,100 @@ void main()
     N = normalize(N + V * max(0.02 - facing, 0.0));
     float NdotV = max(dot(N, V), 0.02);
 
-    vec3 rock = rockAt(xz);
-    // Nothing further out than the longest shadow can be in it
-    float longest = 14.0 * length(L.xz) / max(L.y, 0.02);
-    float sunlit = rock.y < min(longest, 50.0) ? rockShadow(vec3(xz.x, max(vWorldPosition.y, 0.0), xz.y)) : 1.0;
+    vec3 surface = vec3(xz.x, max(vWorldPosition.y, 0.0), xz.y);
+    float keyed = uKeyRadiance.g > 1e-5 ? vKeyClear : 0.0;
+    if(keyed > 0.0)
+        keyed *= rockShadow(vWorldPosition, 2.5);
+    vec3 key = uKeyRadiance * keyed;
 
     // Average reflectance of a rough sea (Bruneton 2010)
-    float fresnel = 0.02 + 0.98 * pow(1.0 - NdotV, 5.0 * exp(-2.69 * alpha)) / (1.0 + 22.7 * pow(alpha, 1.5));
+    float fresnel = clamp(0.02 + 0.98 * pow(1.0 - NdotV, 5.0 * exp(-2.69 * alpha)) / (1.0 + 22.7 * pow(alpha, 1.5)), 0.0, 1.0);
 
     // Reflected sky. At a distance the facets in view lean towards the
     // viewer, so they mirror sky from higher up than a flat sea would.
     vec3 R = reflect(-V, N);
     // Rays that would dip below the horizon meet another wave; bend them up
     // smoothly to stand in for it.
-    R.y = 0.5 * (R.y + sqrt(R.y * R.y + 0.012)) + sqrt(lost) * 1.0 * (1.0 - NdotV);
+    R.y = 0.5 * (R.y + sqrt(R.y * R.y + 0.012)) + sqrt(lost) * (1.0 - NdotV);
     R = normalize(R);
     vec3 reflection = skyRadiance(R, clamp(log2(alpha * 160.0), 0.0, 6.0)).rgb;
 
-    // The stacks, where the reflected ray really does run into one
-    float reach = 0.0;
-    float nearest = rock.y;
-    vec2 heading = normalize(R.xz + vec2(1e-5));
-    for(int i = 0; i < 6 && nearest > 0.2 && reach < 45.0; i++)
+    // The rocks, where the reflected ray really does run into them
+    if(rockAhead(surface, R))
     {
-        reach += max(nearest, 0.4);
-        nearest = min(nearest, rockAt(xz + heading * reach).y);
-    }
-    float meets = 1.0 - smoothstep(0.6, 3.0, nearest);
-    if(meets > 0.0)
-    {
-        float climb = max(reach, 1.5) / max(length(R.xz), 0.2);
-        vec4 mirrored = uRockMirrorMatrix * vec4(vWorldPosition.x + R.x * climb, R.y * climb, vWorldPosition.z + R.z * climb, 1.0);
-        vec2 uv = mirrored.xy / max(mirrored.w, 0.01);
-        vec4 stack = textureLod(uRockMirror, uv, clamp(log2(alpha * 90.0), 0.0, 5.0));
-        vec2 edge = smoothstep(vec2(0.0), vec2(0.03), min(uv, 1.0 - uv));
-        reflection = mix(reflection, stack.rgb / max(stack.a, 0.01), clamp(stack.a, 0.0, 1.0) * edge.x * edge.y * meets);
+        float t = 0.3;
+        float nearest = 1.0;
+        for(int i = 0; i < 9; i++)
+        {
+            float gap = rockDistance(surface + R * t);
+            nearest = min(nearest, gap / (0.25 + t * (0.04 + alpha * 0.5)));
+            if(gap < 0.15 || t > 60.0)
+                break;
+            t += gap * 0.95;
+        }
+        float meets = 1.0 - smoothstep(0.0, 1.0, nearest);
+        if(meets > 0.0)
+        {
+            vec4 mirrored = uRockMirrorMatrix * vec4(xz.x + R.x * t, R.y * t, xz.y + R.z * t, 1.0);
+            vec2 uv = mirrored.xy / max(mirrored.w, 0.01);
+            vec4 stone = textureLod(uRockMirror, uv, clamp(log2(alpha * 90.0), 0.0, 5.0));
+            vec2 edge = smoothstep(vec2(0.0), vec2(0.03), min(uv, 1.0 - uv));
+            reflection = mix(reflection, stone.rgb / max(stone.a, 0.01), clamp(stone.a, 0.0, 1.0) * edge.x * edge.y * meets);
+        }
     }
 
-    // Down to the bed
-    float bedDepth = seabedDepth(xz);
-    float column = max(min(bedDepth, -rock.x) + vWorldPosition.y, 0.06);
-    // The finest ripples bend light too fast to resolve; calm them slightly
+    // Foam. Whitecaps left behind by crests that fold over, and the wash
+    // around the rocks. `cover` is the share of the water it should hide.
+    float whitecap = texture2D(uDisplacement[0], vSurface / uTiles[0]).a * 0.95
+        + texture2D(uDisplacement[1], vSurface / uTiles[1]).a * 0.55;
+    whitecap *= smoothstep(0.40, 0.64, texture2D(uNoiseMap, xz * 0.0035).r + vHeight * 0.18);
+    float around = 0.0;
+    float aerated = 0.0;
+    if(within > 0.0)
+    {
+        around = mix(wash.b, texture2D(uWashMap, washAt).b * within, 0.6);
+        aerated = textureLod(uWashMap, washAt, 3.5).b * within;
+    }
+    float cover = clamp(whitecap * 1.0 + around, 0.0, 1.0);
+
+    // Down to the bed. The finest ripples bend light too fast to follow.
     vec3 T = refract(-V, normalize(mix(vec3(0.0, 1.0, 0.0), N, 0.8)), 0.75);
-    float path = column / max(-T.y, 0.2);
+    float path = max(seabedDepth(xz) + vWorldPosition.y, 0.06) / max(-T.y, 0.2);
     vec3 through = exp(-uAbsorption * path);
 
-    float sunDown = sqrt(1.0 - (1.0 - L.y * L.y) * 0.5625);
-    vec3 sunEntering = uSunRadiance * max(L.y, 0.0) * 0.96 * sunlit;
-    vec3 daylight = sunEntering + uSkyIrradiance;
-    vec3 body = uDeepColor * daylight;
+    float keyDown = sqrt(1.0 - (1.0 - L.y * L.y) * 0.5625);
+    vec3 keyEntering = key * max(L.y, 0.0) * 0.96;
+    vec3 body = uDeepColor * (keyEntering + uSkyIrradiance);
     vec3 water = body;
 
-    if(path < 90.0)
+    if(path < 70.0)
     {
-        vec2 bed = xz + T.xz * path;
-        vec3 bedRock = rockAt(bed);
-        float depth = max(min(seabedDepth(bed), -bedRock.x), 0.06);
+        vec2 below = xz + T.xz * path;
+        float depth = max(seabedDepth(below), 0.06);
 
-        vec2 sunShift = L.xz / max(L.y, 0.12) * 0.7;
-        vec2 entry = bed + sunShift * min(depth, 12.0);
+        vec2 entry = below + L.xz / max(L.y, 0.12) * 0.7 * min(depth, 12.0);
         float blur = abs(log2(clamp(depth, 0.8, 40.0) / 4.0));
         float caustic = textureLod(uCaustics, entry / uTiles[1], blur * 0.9 + log2(max(footprint * 14.0, 1.0))).r;
-        // The pattern is strongest where the light is focused
         caustic = mix(1.0, caustic, exp(-depth * 0.045) * smoothstep(0.1, 1.6, depth));
 
-        vec3 sandNoise = texture2D(uNoiseMap, bed * 0.055).rgb;
-        float patches = texture2D(uNoiseMap, bed * 0.0125 + 0.4).r;
-        vec3 albedo = uSandColor * (0.70 + 0.62 * sandNoise.b) * (0.72 + 0.56 * patches);
-
-        float meadow = texture2D(uNoiseMap, bed * 0.0065 + 0.5).g + (sandNoise.g - 0.5) * 0.28;
-        meadow = smoothstep(0.55, 0.62, meadow) * smoothstep(3.2, 5.5, depth) * uSeagrass;
-        albedo = mix(albedo, uSeagrassColor * (0.6 + sandNoise.g), meadow);
-
-        // Boulders and rubble around the feet of the stacks
-        float stone = smoothstep(3.6, 0.6, bedRock.y + (sandNoise.g - 0.5) * 7.0);
-        albedo = mix(albedo, vec3(0.115, 0.105, 0.075) * (0.5 + sandNoise.b), stone);
-
-        vec3 downSun = exp(-uAbsorption * depth / sunDown);
-        vec3 downSky = exp(-uAbsorption * depth * 1.2);
-        vec3 bedLight = sunEntering * caustic * downSun + uSkyIrradiance * downSky;
-
+        float lod = log2(max(max(major, minor) * 0.45 * 1024.0 / 2.6, 1.0));
+        vec3 albedo = bedColor(below, depth, rockDistance(vec3(below.x, -depth, below.y)), lod);
+        vec3 bedLight = keyEntering * caustic * exp(-uAbsorption * depth / keyDown) + uSkyIrradiance * exp(-uAbsorption * depth * 1.2);
         water = albedo / PI * bedLight * through + body * (1.0 - through);
     }
 
-    // Sun shining through the thin tops of waves between it and the viewer
-    vec3 flatSun = normalize(vec3(L.x, 0.0001, L.z));
-    float behind = pow(max(dot(-V, flatSun), 0.0), 4.0) * sqrt(max(1.0 - L.y, 0.0));
+    // Light shining through the thin tops of waves
+    vec3 flatKey = normalize(vec3(L.x, 0.0001, L.z));
+    float behind = pow(max(dot(-V, flatKey), 0.0), 4.0) * sqrt(max(1.0 - L.y, 0.0));
     float thin = clamp(vHeight * 1.1 + 0.12, 0.0, 1.2) * clamp(length(slope) * 3.0, 0.0, 1.0);
-    water += uSunRadiance * sunlit * vec3(0.006, 0.060, 0.052) * thin * (0.15 + behind) * exp(-viewDistance * 0.006);
+    water += key * vec3(0.005, 0.052, 0.046) * thin * (0.15 + behind) * exp(-viewDistance * 0.006);
 
-    // Sun glitter
+    // Bubbles still under the surface turn the water milky
+    vec3 daylight = keyEntering + uSkyIrradiance;
+    float milky = clamp(aerated * 1.1 + cover * 0.35, 0.0, 1.0);
+    water = mix(water, daylight / PI * vec3(0.17, 0.42, 0.40), milky * 0.55);
+
+    // Glitter
     vec3 H = normalize(L + V);
     float NdotH = max(dot(N, H), 0.0);
     float NdotL = max(dot(N, L), 0.0);
@@ -218,41 +234,43 @@ void main()
     float distribution = a2 / (PI * spread * spread);
     float glint = 0.02 + 0.98 * pow(1.0 - max(dot(V, H), 0.0), 5.0);
     float geometry = masking(NdotV, alpha) * masking(max(NdotL, 0.02), alpha);
-    vec3 glitter = uSunRadiance * sunlit * glint * distribution * geometry / (4.0 * NdotV) * step(0.001, NdotL);
-    glitter *= vSunClear;
+    vec3 glitter = key * glint * distribution * geometry / (4.0 * NdotV) * step(0.001, NdotL);
 
-    vec3 color = mix(water, reflection, clamp(fresnel, 0.0, 1.0)) + glitter;
+    vec3 color = mix(water, reflection, fresnel) + glitter;
 
-    // Foam: whitecaps left behind by folding crests, and the wash that rises
-    // and drains around the stacks
-    float whitecap = texture2D(uDisplacement[0], vSurface / uTiles[0]).a * 0.9
-        + texture2D(uDisplacement[1], vSurface / uTiles[1]).a * 0.55;
-    whitecap *= smoothstep(0.42, 0.66, texture2D(uNoiseMap, xz * 0.0035).r + vHeight * 0.18);
-
-    float wash = 0.0;
-    if(rock.y < 14.0)
+    if(cover > 0.004)
     {
-        float surge = clamp(vHeight * 0.9 + 0.5, 0.0, 1.5);
-        float lace = texture2D(uNoiseMap, xz * 0.028 + uTime * 0.004).r;
-        wash = exp(-max(rock.y, 0.0) / (0.55 + surge * 1.5)) * (0.55 + 0.65 * surge);
-        wash += smoothstep(0.50, 0.74, lace + 0.10 * surge) * exp(-max(rock.y, 0.0) / 4.6) * 0.62;
+        // The texture is ranked: a share `cover` of it lies above 1 - cover.
+        // Two layers slide over each other, so no patch keeps its shape.
+        vec2 lying = (vSurface + slope * 0.35) / uFoamTile;
+        float lace = texture2D(uFoamMap, lying + uTime * vec2(0.0011, -0.0007)).r;
+        float torn = texture2D(uFoamMap, mat2(0.6, 0.8, -0.8, 0.6) * lying * 0.43 - uTime * 0.0009).r;
+        float height = lace * 0.68 + torn * 0.32;
+        height = smoothstep(0.06, 0.94, height);
+        // Its edges are eaten into by smaller lace, and that by bubbles
+        float small = texture2D(uFoamMap, mat2(0.28, 0.96, -0.96, 0.28) * lying * 2.9 + 0.2).r;
+        float bubbles = texture2D(uFoamMap, lying * 9.7).r;
+        height += (small - 0.5) * 0.42 + (bubbles - 0.5) * 0.20;
+
+        float excess = height - (1.0 - cover);
+        float soft = 0.16 + 0.24 * smoothstep(0.02, 0.25, footprint);
+        float foam = smoothstep(-soft * 0.4, soft, excess);
+        // Far away the lace is finer than a pixel, and only its share counts
+        foam = mix(foam, cover * cover, smoothstep(0.10, 0.60, footprint));
+        float thick = smoothstep(0.0, 0.55, excess);
+
+        vec2 tilt = vec2(dFdx(height), dFdy(height));
+        vec3 F = normalize(vec3(-slope.x, 1.3, -slope.y));
+        float shade = clamp(dot(F, L) * 0.85 + 0.15 - (tilt.x + tilt.y) * 0.4, 0.0, 1.0);
+        vec3 white = (key * shade + uSkyIrradiance * 0.92) / PI * mix(0.62, 0.93, thick) * (0.80 + 0.20 * bubbles);
+        color = mix(color, white, foam * mix(0.45, 0.96, thick));
     }
 
-    float cover = clamp(whitecap + wash, 0.0, 1.0);
-    if(cover > 0.01)
+    // On dark nights the plankton in torn water give off a little light
+    if(uSparkle > 0.0 && wash.a > 0.01)
     {
-        vec2 drift = vSurface + slope * 0.3;
-        float net = texture2D(uNoiseMap, drift * 0.19 + uTime * vec2(0.004, -0.003)).a;
-        net = mix(net, texture2D(uNoiseMap, drift * 0.067 - uTime * 0.002).a, 0.42);
-        float foam = smoothstep(1.06 - cover, 1.50 - cover, net + 0.16) * smoothstep(0.0, 0.10, cover);
-        // Froth is lumpy: older patches are thinner and hold small shadows
-        float froth = texture2D(uNoiseMap, drift * 0.53).a * 0.6 + texture2D(uNoiseMap, drift * 1.9).a * 0.4;
-        foam *= mix(0.55, 1.0, smoothstep(0.22, 0.62, froth + cover * 0.12));
-        // Bubbles just under the surface, seen as a pale milky green
-        vec3 milk = daylight / PI * vec3(0.20, 0.42, 0.40);
-        color = mix(color, milk, cover * 0.30);
-        vec3 lit = (uSunRadiance * sunlit * max(dot(normalize(vec3(-slope.x, 1.6, -slope.y)), L), 0.0) + uSkyIrradiance) / PI;
-        color = mix(color, lit * (0.50 + 0.42 * froth), foam * 0.94);
+        float cells = texture2D(uFoamMap, vSurface * 0.9 + 0.3).r;
+        color += vec3(0.010, 0.16, 0.30) * wash.a * wash.a * smoothstep(0.55, 1.0, cells) * uSparkle * (1.0 - fresnel);
     }
 
     // Air between here and there takes on the colour of the sky behind it
@@ -262,7 +280,4 @@ void main()
     color = mix(color, haze, fog);
 
     gl_FragColor = vec4(color, 1.0);
-
-    #include <tonemapping_fragment>
-    #include <colorspace_fragment>
 }

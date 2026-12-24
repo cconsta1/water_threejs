@@ -1,24 +1,27 @@
-uniform vec3 uSunDirection;
-uniform vec3 uSunRadiance;
+uniform sampler2D uSplash;      // 4 by 4 clumps of thrown water
+uniform vec3 uKeyRadiance;
 uniform vec3 uSkyIrradiance;
-uniform sampler2D uNoiseMap;
 
+varying vec2 vSprite;
+varying vec2 vCell;
 varying float vOpacity;
-varying float vSeed;
 varying float vMist;
+varying float vLit;
 
 void main()
 {
-    vec2 p = gl_PointCoord - 0.5;
-    float body = 1.0 - smoothstep(0.12, 0.5, length(p));
+    vec2 uv = (vCell + clamp(vSprite, 0.01, 0.99)) / 4.0;
+    float thick = texture2D(uSplash, uv).r;
+    float soft = texture2D(uSplash, uv, 3.5).r;
+    vec2 p = vSprite - 0.5;
+    float round = smoothstep(0.5, 0.12, length(p));
 
-    // Mist is torn, not a round puff
-    float torn = texture2D(uNoiseMap, gl_PointCoord * 0.11 + vSeed * vec2(7.3, 3.1)).a;
-    body *= mix(1.0, smoothstep(0.26, 0.74, torn) * 1.5, vMist);
+    // As it flies apart, what is thin goes first
+    float torn = smoothstep(0.55 - 0.5 * vOpacity, 1.0 - 0.45 * vOpacity, thick) * min(vOpacity * 1.6, 1.0);
+    float alpha = mix(torn, smoothstep(0.05, 0.75, soft) * round * round * vOpacity, vMist);
 
-    vec3 color = (uSunRadiance * 0.55 + uSkyIrradiance) * 0.27;
-    gl_FragColor = vec4(color, body * vOpacity);
-
-    #include <tonemapping_fragment>
-    #include <colorspace_fragment>
+    // White water scatters light through itself and is never dark inside
+    vec3 light = uKeyRadiance * vLit * (0.26 + 0.40 * thick * (0.55 + 0.45 * vSprite.y)) + uSkyIrradiance * 0.85;
+    vec3 color = light / 3.14159265 * mix(0.80, 0.92, thick);
+    gl_FragColor = vec4(color * alpha, alpha);
 }
