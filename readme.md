@@ -5,7 +5,7 @@ Aphrodite is said to have been born, in Three.js. It shows the place as it is
 right now: wherever you open it, the sun, the moon and the stars stand where
 they do over Cyprus at that moment, and the sound follows the waves you see.
 
-Live at [water-threejs.vercel.app](https://water-threejs.vercel.app).
+Live at [cconsta1.github.io/water_threejs](https://cconsta1.github.io/water_threejs/).
 
 Drag to look around, scroll to move closer, and touch the water to stir it.
 `M` turns the sound on and off.
