@@ -16,6 +16,8 @@ uniform float uMoonIrradiance;
 uniform float uCoverage;
 uniform vec2 uWind;
 uniform float uJitter;
+uniform float uOvercast;       // how much of the sky a closed sheet covers
+uniform float uDark;           // how heavy it is with rain
 
 varying vec2 vUv;
 
@@ -130,7 +132,7 @@ float cloudDensity(vec3 p, bool detailed)
     // They thin out in front of the sun or moon, or one small cloud could
     // leave the whole scene in the shade for minutes
     float high = smoothstep(0.05, 0.30, uKeyDirection.y);
-    cover *= 1.0 - smoothstep(mix(0.985, 0.945, high), mix(0.997, 0.985, high), dot(normalize(p), uKeyDirection));
+    cover *= 1.0 - (1.0 - uOvercast) * smoothstep(mix(0.985, 0.945, high), mix(0.997, 0.985, high), dot(normalize(p), uKeyDirection));
     if(cover <= 0.0)
         return 0.0;
 
@@ -273,6 +275,32 @@ void main()
     vec3 ice = (uKeyRadiance * (0.05 + henyeyGreenstein(dot(direction, uKeyDirection), 0.6) * 0.5) + uSkyIrradiance / PI * 0.6);
     sky = mix(sky, ice, cirrus);
 
-    vec4 cloud = clouds(direction, sky);
-    gl_FragColor = vec4(sky * cloud.a + cloud.rgb, cloud.a * (1.0 - cirrus * 0.5));
+    // A closed sheet of low cloud: rolls and rags of it, bright where it is
+    // thin, darkest underneath where the rain is, paler towards the horizon
+    float sheet = 0.0;
+    vec3 grey = vec3(0.0);
+    if(uOvercast > 0.0)
+    {
+        vec2 under = direction.xz / (direction.y + 0.09);
+        vec2 drift = uWind * 6.0e-5;
+        vec2 warp = (textureLod(uNoiseMap, under * 0.018 + drift * 0.3, 0.0).rg - 0.5) * 0.9;
+        float big = textureLod(uNoiseMap, under * 0.034 + drift * 0.6 + warp * 0.12, 0.0).r;
+        float rolls = textureLod(uNoiseMap, under * vec2(0.085, 0.13) + drift + warp * 0.2, 0.0).g;
+        float rags = textureLod(uNoiseMap, under * 0.31 + drift * 1.6 + warp * 0.3, 0.0).r;
+        float thickness = big * 0.50 + rolls * 0.34 + rags * 0.16;
+        float relief = smoothstep(0.30, 0.70, thickness);
+        float flat_ = smoothstep(0.30, 0.02, direction.y);
+        relief = mix(relief, 0.35, flat_ * 0.7);
+        sheet = smoothstep(0.0, 0.22, uOvercast * 1.25 - 1.0 + thickness);
+        sheet = max(sheet, smoothstep(0.75, 1.0, uOvercast));
+        grey = uSkyIrradiance / PI * mix(1.45, mix(0.72, 0.42, uDark), relief) * (0.86 + 0.30 * flat_);
+        // Where the sun stands behind it
+        float glow = pow(max(dot(direction, uSunDirection), 0.0), 6.0);
+        grey *= 1.0 + glow * 0.55 * (1.0 - uDark);
+    }
+
+    // Nothing above a closed sheet can be seen, so do not march through it
+    vec4 cloud = sheet > 0.995 ? vec4(0.0, 0.0, 0.0, 1.0) : clouds(direction, sky);
+    vec4 open = vec4(sky * cloud.a + cloud.rgb, cloud.a * (1.0 - cirrus * 0.5));
+    gl_FragColor = mix(open, vec4(grey, 0.0), sheet);
 }

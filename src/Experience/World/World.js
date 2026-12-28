@@ -6,8 +6,9 @@ import Wash from './Wash.js'
 import Sky from './Sky.js'
 import Ocean from './Ocean.js'
 import Surf from './Surf.js'
-import Spray from './Spray.js'
+import Splash from './Splash.js'
 import Touch from './Touch.js'
+import Rain from './Rain.js'
 
 export default class World
 {
@@ -18,6 +19,10 @@ export default class World
 
         this.resources.on('ready', async () =>
         {
+            // The waves are made for the wind that is blowing
+            await this.experience.weather.ready
+            if(this.destroyed)
+                return
             // Each of these is built from the ones before it
             this.textures = new Textures()
             this.waveField = new WaveField()
@@ -27,8 +32,9 @@ export default class World
             this.rocks.setModel()
             this.ocean = new Ocean()
             this.surf = new Surf(this.waveField.spectrum, this.rocks.breakPoints)
-            this.spray = new Spray()
+            this.splash = new Splash()
             this.touch = new Touch()
+            this.rain = new Rain()
 
             await this.experience.renderer.prepare().catch(() => {})
             if(this.destroyed)
@@ -51,7 +57,8 @@ export default class World
         this.touch.update()
         this.wash.update()
         this.ocean.update()
-        this.spray.update()
+        this.splash.update()
+        this.rain.update()
     }
 
     // Views that depend on where the camera ended up this frame
@@ -66,7 +73,7 @@ export default class World
         if(!this.built)
             return
 
-        for(const part of [ this.touch, this.spray, this.ocean, this.sky, this.wash, this.rocks, this.waveField, this.textures ])
+        for(const part of [ this.rain, this.touch, this.splash, this.ocean, this.sky, this.wash, this.rocks, this.waveField, this.textures ])
             part.destroy()
     }
 }

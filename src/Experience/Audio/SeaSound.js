@@ -15,6 +15,9 @@ const ROCK = [
 const SPLASH = [ 144.42, 145.29, 146.16, 147.03, 147.9, 148.77, 149.64, 150.51 ]
     .map((start) => [ start, 0.75, 0.07 ])
 
+// The same for sound/thunder.mp3: start and length of each clap
+const THUNDER = [ [ 0, 11.5 ], [ 12, 9.8 ], [ 22.3, 17 ] ]
+
 // How far ahead the waves are read. Longer than any recording takes to rise,
 // so its loudest moment can be made to meet the crest it belongs to.
 export const LOOK_AHEAD = 3.6
@@ -32,6 +35,7 @@ const clamp = (value, low, high) => Math.min(Math.max(value, low), high)
 //   near    a wave passing the viewer, one recording for each crest
 //   rock    a wave breaking on the rocks, heard from where it hits
 //   splash  a hand in the water
+//   thunder after lightning, as late as it is far away
 export default class SeaSound
 {
     constructor(context, { bed, foam, waves }, destination = context.destination)
@@ -85,7 +89,7 @@ export default class SeaSound
         const recent = this.recent.get(marks) ?? []
         const fresh = marks.filter((mark) => !recent.includes(mark))
         const mark = fresh[Math.floor(Math.random() * fresh.length)]
-        this.recent.set(marks, [ mark, ...recent ].slice(0, 4))
+        this.recent.set(marks, [ mark, ...recent ].slice(0, Math.min(4, marks.length - 1)))
         return mark
     }
 
@@ -242,6 +246,37 @@ export default class SeaSound
             lead: 0.55,
             output: panner
         })
+        source.onended = () => panner.disconnect()
+    }
+
+    // Lightning was seen at `seen`. Sound takes three seconds a kilometre,
+    // and the air swallows the crack of it on the way and leaves the rumble.
+    thunder(buffer, seen, bearing, distance)
+    {
+        const { context } = this
+        const when = seen + distance / SPEED_OF_SOUND
+        if(when < context.currentTime)
+            return
+
+        const [ start, length ] = this.choose(THUNDER)
+        const near = clamp(1300 / distance, 0, 1)
+        const source = context.createBufferSource()
+        source.buffer = buffer
+        source.playbackRate.value = 0.92 + Math.random() * 0.14
+
+        const filter = context.createBiquadFilter()
+        filter.type = 'lowpass'
+        filter.frequency.value = 350 + 3800 * near ** 2
+        const level = context.createGain()
+        level.gain.value = 0.25 + 0.75 * near
+        const panner = context.createPanner()
+        panner.panningModel = 'HRTF'
+        panner.rolloffFactor = 0
+        const { x, z } = this.ear ?? { x: 0, z: 0 }
+        panner.setPosition(x + Math.sin(bearing) * 100, 20, z - Math.cos(bearing) * 100)
+
+        source.connect(filter).connect(level).connect(panner).connect(this.output)
+        source.start(when, start, length)
         source.onended = () => panner.disconnect()
     }
 

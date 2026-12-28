@@ -3,7 +3,8 @@
 The sea at Petra tou Romiou, the rocks off the south west coast of Cyprus where
 Aphrodite is said to have been born, in Three.js. It shows the place as it is
 right now: wherever you open it, the sun, the moon and the stars stand where
-they do over Cyprus at that moment, and the sound follows the waves you see.
+they do over Cyprus at that moment, under the weather there is there, and the
+sound follows the waves you see.
 
 Live at [cconsta1.github.io/water_threejs](https://cconsta1.github.io/water_threejs/).
 
@@ -11,7 +12,8 @@ Drag to look around, scroll to move closer, and touch the water to stir it.
 `M` turns the sound on and off.
 
 To see another hour, add it to the address in Cyprus time: `?at=18:30` for
-today, or `?at=2026-06-21T18:30` for another day.
+today, or `?at=2026-06-21T18:30` for another day. `?weather=clear`, `overcast`,
+`rain` or `storm` shows other weather than the real one.
 
 ## Setup
 
@@ -60,11 +62,13 @@ src/Experience/
 │   ├── Sky.js             sky map, stars, moon, the light they give
 │   ├── Ocean.js           graded mesh and water material
 │   ├── Surf.js            watches the waves, reports crests hitting rock
-│   ├── Spray.js           water thrown up by those crests
+│   ├── Splash.js          water thrown up by those crests
+│   ├── Rain.js            drops in the air, and where they land
 │   └── Touch.js           a hand in the water
 ├── Shaders/
 └── Utils/
     ├── Clock.js           the time in Cyprus, from anywhere
+    ├── Weather.js         the weather there, turned into light, wind and waves
     └── ...
 ```
 
@@ -78,10 +82,20 @@ also resolves the `#include` directives.
 degree, and which way the stars are turned. The moon has its real phase, and a
 full one drowns the faint stars.
 
+**Weather.** `Weather.js` asks Open-Meteo for the cloud, wind, rain and waves
+at the rocks, and again every quarter of an hour. The sky and the rain follow
+as they change; the waves are set when the page opens, and kept lower than
+those of a real storm. Without an answer it is a fair day. Lightning is some
+kilometres off, and its thunder as late as that makes it.
+
 **Waves.** `Spectrum.js` builds a JONSWAP wind sea and a long swell from the
 south. Every frame the GPU turns it into a surface with an inverse FFT, in
 three tiles of 250, 37 and 5.9 metres that each carry a separate band of
 wavelengths.
+
+**Splashes.** A crest that hits the rock goes up in jets, each strung out into
+drops because its tip is faster than its root. A drop is written once, when
+it is thrown, and the GPU works out its flight.
 
 **Foam.** Crests that fold over leave whitecaps. Around the rocks a square of
 sea is simulated on the GPU: foam is made where the swell breaks, drifts with
@@ -122,6 +136,9 @@ widens to keep the tall rock in frame.
 - Rocks: made from the scan [Coastal Cliff 02](https://polyhaven.com/a/coastal_cliff_02),
   and the sea bed from [Ganges River Pebbles](https://polyhaven.com/a/ganges_river_pebbles),
   both from Poly Haven (CC0)
+- Rock detail: [Rock Boulder Dry](https://polyhaven.com/a/rock_boulder_dry)
+  and [Rock Face 03](https://polyhaven.com/a/rock_face_03), Poly Haven (CC0)
+- Weather: [Open-Meteo](https://open-meteo.com/) (CC BY 4.0)
 - Recordings, all CC0 on Freesound: Night Cyprus Sea2 by dsound1977
   ([367356](https://freesound.org/s/367356/)), and waves and splashes by
   bruno.auzet ([654444](https://freesound.org/s/654444/),
@@ -132,6 +149,9 @@ widens to keep the tall rock in frame.
   [717852](https://freesound.org/s/717852/)), Eelke
   ([279048](https://freesound.org/s/279048/)) and Znalac
   ([163696](https://freesound.org/s/163696/))
+- Thunder, also CC0 on Freesound: TRP ([574385](https://freesound.org/s/574385/)),
+  Fission9 ([581125](https://freesound.org/s/581125/)) and Kragnour
+  ([473864](https://freesound.org/s/473864/))
 - Typeface: [GFS Neohellenic](https://fonts.google.com/specimen/GFS+Neohellenic)
   by the Greek Font Society (SIL Open Font License)
 

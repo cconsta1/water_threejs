@@ -4,6 +4,7 @@ import Debug from './Utils/Debug.js'
 import Sizes from './Utils/Sizes.js'
 import Time from './Utils/Time.js'
 import Clock from './Utils/Clock.js'
+import Weather from './Utils/Weather.js'
 import Stats from './Utils/Stats.js'
 import Quality from './Utils/Quality.js'
 import Camera from './Camera.js'
@@ -36,6 +37,7 @@ export default class Experience
         this.sizes = new Sizes()
         this.time = new Time()
         this.clock = new Clock()
+        this.weather = new Weather(this.clock)
         this.quality = new Quality()
         this.scene = new THREE.Scene()
         this.resources = new Resources(sources(this.quality.settings))
@@ -81,6 +83,7 @@ export default class Experience
         if(this.revealed)
             this.quality.update(this.time.rawDelta)
 
+        this.weather.update(this.time.delta * 0.001)
         this.world.update()
         this.camera.update()
         this.sound?.update()
@@ -106,6 +109,7 @@ export default class Experience
         this.sizes.off('resize')
         this.time.off('tick')
 
+        this.weather.destroy()
         this.interface?.destroy()
         this.sound?.destroy()
         this.world.destroy()

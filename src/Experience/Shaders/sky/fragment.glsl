@@ -7,6 +7,8 @@ uniform float uMoonRadius;
 uniform sampler2D uMoonMap;     // R brightness of the ground, G its height
 uniform vec4 uMeteor;           // where it starts, and how far along it is
 uniform vec3 uMeteorHeading;
+uniform vec4 uFlash;            // lightning: strength, bearing, whether it comes down, seed
+uniform vec2 uBolt;             // how far away in metres, another seed
 
 varying vec3 vDirection;
 
@@ -48,6 +50,69 @@ vec4 moon(vec3 direction)
     return vec4(color, 1.0 - smoothstep(1.0 - edge, 1.0 + edge, r2));
 }
 
+// Sideways wander of a bolt at some height, with ever smaller kinks in it
+float kinks(float along, float seed)
+{
+    float total = 0.0;
+    float width = 1.0;
+    for(int i = 0; i < 6; i++)
+    {
+        float f = along * exp2(float(i)) + seed * 91.0 + float(i) * 13.7;
+        float a = fract(sin(floor(f) * 127.1) * 43758.5453);
+        float b = fract(sin((floor(f) + 1.0) * 127.1) * 43758.5453);
+        total += (mix(a, b, fract(f)) - 0.5) * width;
+        width *= 0.56;
+    }
+    return total;
+}
+
+vec3 lightning(vec3 direction, vec4 sky)
+{
+    float bearing = atan(direction.x, -direction.z) - uFlash.y;
+    bearing -= 6.28318530718 * floor(bearing / 6.28318530718 + 0.5);
+    float up = max(direction.y, 0.0);
+    // The cloud base is about a kilometre up, so a far bolt is a short one
+    float top = clamp(1000.0 / uBolt.x, 0.16, 0.50);
+    vec3 tint = vec3(0.78, 0.86, 1.12) * uFlash.x;
+    float bright = max(sky.g, 0.02);
+
+    // The cloud lit from inside, unevenly, around where it starts
+    vec2 off = vec2(bearing, (up - top) * 1.3);
+    float inside = exp(-dot(off, off) * mix(4.0, 9.0, uBolt.y)) + 0.22 * exp(-bearing * bearing * 1.2);
+    float billows = clamp(sky.g / max(dot(uMoonLight + uSunLight, vec3(0.1)) + sky.g, 1e-4), 0.0, 1.0);
+    vec3 light = (sky.rgb * 1.7 + 0.010) * inside * mix(0.6, 1.0, billows) * (1.0 - smoothstep(0.0, 0.9, sky.a));
+
+    if(uFlash.z > 0.5 && abs(bearing) < 0.5 && up < top)
+    {
+        // Heights as a share of the whole bolt, so that far ones look alike
+        float h = up / top;
+        float scale = top * 0.30;
+        float path = kinks(h * 3.0, uFlash.w) * scale;
+        float pixel = max(fwidth(bearing), 0.0004);
+        float core = max(0.0006 * top / 0.3, pixel * 0.50);
+        float aside = abs(bearing - path);
+        float line = exp(-pow(aside / core, 2.0)) * 3.2 + exp(-aside / (core * 7.0)) * 0.20;
+
+        // Side branches that never reach the sea
+        for(int i = 0; i < 4; i++)
+        {
+            float k = fract(uFlash.w * 17.0 + float(i) * 0.618);
+            float from = 0.32 + 0.60 * fract(k * 7.3);
+            float length_ = 0.14 + 0.26 * k;
+            float gone = (from - h) / length_;
+            if(gone < 0.0 || gone > 1.0)
+                continue;
+            float root = kinks(from * 3.0, uFlash.w) * scale;
+            float lean = (k < 0.5 ? -1.0 : 1.0) * (0.45 + 0.5 * fract(k * 3.7));
+            float branch = root + (from - h) * top * lean + (kinks(h * 5.0, k) - kinks(from * 5.0, k)) * scale * 0.5;
+            float beside = abs(bearing - branch);
+            line += exp(-pow(beside / (core * 0.75), 2.0)) * 1.1 * (1.0 - gone) * (1.0 - gone * 0.4);
+        }
+        light += line * smoothstep(1.0, 0.86, h) * bright * 8.0;
+    }
+    return light * tint;
+}
+
 void main()
 {
     vec3 direction = normalize(vDirection);
@@ -80,6 +145,9 @@ void main()
     float sunDisc = 1.0 - smoothstep(0.0076, 0.0090, toSun);
     color += uSunLight * (sunDisc * 40.0 + exp(-toSun * 95.0) * 0.5 + exp(-toSun * 20.0) * 0.07) * clear;
     color += uMoonLight * (exp(-toMoon * 60.0) * 0.50 + exp(-toMoon * 11.0) * 0.030) * clear;
+
+    if(uFlash.x > 0.0)
+        color += lightning(direction, sky);
 
     gl_FragColor = vec4(color, 1.0);
 }

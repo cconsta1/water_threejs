@@ -176,6 +176,18 @@ export default class Rocks
         if(rockColor)
             rockColor.colorSpace = THREE.SRGBColorSpace
 
+        // Close-up stone, laid over the scan from three sides
+        const { stone, stoneRelief, stoneCracks } = this.resources.items
+        for(const texture of [ stone, stoneRelief, stoneCracks ])
+        {
+            if(!texture)
+                continue
+            texture.wrapS = texture.wrapT = THREE.RepeatWrapping
+            texture.anisotropy = Math.min(4, this.renderer.capabilities.getMaxAnisotropy())
+        }
+        if(stone)
+            stone.colorSpace = THREE.SRGBColorSpace
+
         const { sky, waveField, textures } = this.world
         this.clip = { value: -100 }
         this.material = new THREE.ShaderMaterial({
@@ -187,10 +199,14 @@ export default class Rocks
                 ...sky.mapUniforms,
                 ...waveField.uniforms,
                 ...this.shadowUniforms,
+                uRain: sky.weatherUniforms.uRain,
                 uRockColor: { value: rockColor ?? null },
                 uRockNormal: { value: rockNormal ?? null },
                 uNoiseMap: { value: textures.noise },
-                uClipHeight: this.clip
+                uClipHeight: this.clip,
+                uStone: { value: stone ?? null },
+                uStoneRelief: { value: stoneRelief ?? null },
+                uStoneCracks: { value: stoneCracks ?? null }
             }
         })
 
@@ -357,6 +373,9 @@ export default class Rocks
         this.field.dispose()
         this.material?.uniforms.uRockColor.value?.dispose()
         this.material?.uniforms.uRockNormal.value?.dispose()
+        this.material?.uniforms.uStone.value?.dispose()
+        this.material?.uniforms.uStoneRelief.value?.dispose()
+        this.material?.uniforms.uStoneCracks.value?.dispose()
         this.material?.dispose()
         this.group.traverse((child) => child.geometry?.dispose())
     }

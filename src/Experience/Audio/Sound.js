@@ -89,20 +89,22 @@ export default class Sound extends EventEmitter
         window.removeEventListener('pointerup', this.onFirstGesture)
     }
 
+    async decode(name)
+    {
+        const path = `sound/${name}.mp3`
+        const response = await fetch(path)
+        if(!response.ok)
+            throw new Error(`${path}: ${response.status}`)
+        const bytes = await response.arrayBuffer()
+        // Older Safari only has the callback version
+        return new Promise((resolve, reject) => this.context.decodeAudioData(bytes, resolve, reject))
+    }
+
     // The recordings are only fetched once someone wants to hear them
     async load()
     {
-        const decode = async (path) =>
-        {
-            const response = await fetch(path)
-            if(!response.ok)
-                throw new Error(`${path}: ${response.status}`)
-            const bytes = await response.arrayBuffer()
-            // Older Safari only has the callback version
-            return new Promise((resolve, reject) => this.context.decodeAudioData(bytes, resolve, reject))
-        }
         const [ bed, foam, waves ] = await Promise.all(
-            [ 'night-sea', 'foam', 'waves' ].map((name) => decode(`sound/${name}.mp3`)))
+            [ 'night-sea', 'foam', 'waves' ].map((name) => this.decode(name)))
         if(this.context.state === 'closed')
             return
 
@@ -145,6 +147,28 @@ export default class Sound extends EventEmitter
 
         this.remember(enabled ? 'on' : 'off')
         this.trigger('change')
+    }
+
+    // Lightning `distance` metres away. Its recording is only fetched when
+    // there is a storm; the sound is a few seconds behind the light, and
+    // that is usually long enough.
+    async thunder(bearing, distance)
+    {
+        if(!this.playing)
+            return
+        const seen = this.context.currentTime
+        try
+        {
+            this.rumble ??= this.decode('thunder')
+            const recording = await this.rumble
+            if(this.playing)
+                this.sea.thunder(recording, seen, bearing, distance)
+        }
+        catch(error)
+        {
+            this.rumble = null
+            console.warn('Could not load the thunder', error)
+        }
     }
 
     update()

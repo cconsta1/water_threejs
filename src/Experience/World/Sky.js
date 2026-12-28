@@ -64,6 +64,19 @@ export default class Sky
             uStars: { value: milkyWay ? config.milkyWay : 0 }
         }
 
+        this.weather = this.experience.weather
+        this.weatherUniforms = {
+            uVisibility: { value: 16000 },
+            uRain: { value: 0 },
+            uFlash: { value: new THREE.Vector4(0, 0, 0, 0) }
+        }
+        this.flash = this.weatherUniforms.uFlash
+        this.bolt = { value: new THREE.Vector2(3000, 0) }
+        this.sinceFlash = Infinity
+        this.nextFlash = 5
+        this.drift = new THREE.Vector2(0, 5200)
+        this.steadyIrradiance = new THREE.Color()
+
         this.setMap()
         this.setMesh()
         this.setStars()
@@ -113,7 +126,9 @@ export default class Sky
                 uMoonIrradiance: { value: config.moonIrradiance },
                 uCoverage: { value: config.cloudCoverage },
                 uWind: { value: new THREE.Vector2() },
-                uJitter: { value: 0 }
+                uJitter: { value: 0 },
+                uOvercast: { value: 0 },
+                uDark: { value: 0 }
             },
             depthTest: false,
             depthWrite: false
@@ -139,6 +154,8 @@ export default class Sky
                 uPole: { value: this.pole },
                 uMoonRadius: { value: config.moonRadius },
                 uMoonMap: { value: this.experience.resources.items.moon ?? null },
+                uFlash: this.flash,
+                uBolt: this.bolt,
                 uMeteor: { value: new THREE.Vector4(0, 1, 0, 0) },
                 uMeteorHeading: { value: new THREE.Vector3(1, 0, 0) }
             }
@@ -257,9 +274,75 @@ export default class Sky
         this.keyDirection.y = Math.max(this.keyDirection.y, 0.004)
         this.keyDirection.normalize()
 
+        this.applyWeather()
+
         // After a jump, redraw the map quickly until it has caught up
         if(before.angleTo(this.keyDirection) > 0.02 || Math.abs(this.keyRadiance.g - lightBefore) > lightBefore * 0.1)
             this.hurry = 2
+    }
+
+    // Cloud takes the sun away and leaves an even, grey light. Eyes open up
+    // to it, but not all the way: a dull day should look dull.
+    applyWeather()
+    {
+        const { overcast, dark, coverage, visibility, rain } = this.weather.now
+        const thin = 1 - overcast
+        this.keyRadiance.multiplyScalar(0.02 + 0.98 * thin ** 1.5)
+
+        const { r, g, b } = this.skyIrradiance
+        const grey = (r * 0.25 + g * 0.55 + b * 0.20) * (1 - 0.50 * dark)
+        this.skyIrradiance.lerp(this.neutral.setRGB(0.94, 1.0, 1.07).multiplyScalar(grey), overcast * 0.9)
+        this.steadyIrradiance.copy(this.skyIrradiance)
+        const night = THREE.MathUtils.smoothstep(-this.sunDirection.y, 0, 0.2)
+        this.renderer.instance.toneMappingExposure *= 1 + overcast * (0.75 + night * 1.1)
+        this.starUniforms.uStars.value *= thin
+        this.starMaterial.uniforms.uStars.value *= thin
+
+        const map = this.mapMaterial.uniforms
+        map.uOvercast.value = overcast
+        map.uDark.value = dark
+        map.uCoverage.value = coverage
+        // Usually the air is clearer than any reading goes
+        this.weatherUniforms.uVisibility.value = Math.min(visibility * 0.45, 16000)
+        this.weatherUniforms.uRain.value = rain
+    }
+
+    // Lightning in the cloud, or down to the sea, some kilometres away. The
+    // thunder follows as late as it would there.
+    //
+    // One strike flickers twice, and the next is seconds away: slow enough
+    // for people whom flashing light makes ill. Those who asked for less
+    // motion only hear it.
+    updateLightning()
+    {
+        const flash = this.flash.value
+        this.nextFlash -= this.time.delta * 0.001
+        if(this.nextFlash < 0 && this.weather.now.thunder > 0.5)
+        {
+            this.nextFlash = 7 + Math.random() * 16
+            this.strike((Math.random() - 0.5) * 2.4, 1300 + Math.random() * 3700, Math.random() < 0.55)
+        }
+
+        this.sinceFlash += this.time.delta * 0.001
+        const t = this.sinceFlash
+        const stroke = (at, fade) => t < at ? 0 : Math.exp(-(t - at) / fade)
+        flash.x = t > 1.6 ? 0 : 0.80 * stroke(0, 0.07) + 0.55 * stroke(0.19, 0.13) + 0.14 * stroke(0, 0.45)
+
+        // It lights the rocks and the sea as well, most of all at night
+        this.skyIrradiance.copy(this.steadyIrradiance)
+        const dim = THREE.MathUtils.smoothstep(-this.sunDirection.y, 0, 0.2)
+        const strength = flash.x * Math.min(1800 / this.bolt.value.x, 1)
+        this.skyIrradiance.lerp(this.neutral.setRGB(0.80, 0.92, 1.15).multiplyScalar(this.steadyIrradiance.g * (1.7 + dim * 5)), strength * 0.8)
+    }
+
+    strike(bearing, distance, down)
+    {
+        this.experience.sound?.thunder(bearing, distance)
+        if(this.experience.camera.stillness.matches)
+            return
+        this.sinceFlash = 0
+        this.bolt.value.set(distance, Math.random())
+        this.flash.value.set(0, bearing, down ? 1 : 0, Math.random())
     }
 
     // Everything one capture depends on is frozen for the whole of it
@@ -270,10 +353,17 @@ export default class Sky
         uniforms.uMoonDirection.value.copy(this.moonDirection)
         uniforms.uKeyDirection.value.copy(this.keyDirection)
         uniforms.uKeyRadiance.value.copy(this.keyRadiance)
-        uniforms.uSkyIrradiance.value.copy(this.skyIrradiance)
+        // Without any lightning that happens to be in it
+        uniforms.uSkyIrradiance.value.copy(this.steadyIrradiance)
 
-        const travel = this.time.elapsed * 0.001 * config.cloudWind
-        uniforms.uWind.value.set(travel, travel * 0.35 + 5200)
+        // The clouds go where the wind goes, faster than it does down here
+        const [ x, z ] = this.weather.now.wind
+        const seconds = this.time.elapsed * 0.001
+        const passed = seconds - (this.drifted ?? seconds)
+        this.drifted = seconds
+        this.drift.x -= x * 1.4 * passed
+        this.drift.y -= z * 1.4 * passed
+        uniforms.uWind.value.copy(this.drift)
         uniforms.uJitter.value = (uniforms.uJitter.value + 0.618) % 1
     }
 
@@ -321,6 +411,8 @@ export default class Sky
         const now = this.clock.now()
         if(Math.abs(now - this.dated) > 1000)
             this.setDate(now)
+
+        this.updateLightning()
 
         // Every other frame is plenty once nothing but the wind moves it
         this.odd = !this.odd
@@ -376,9 +468,9 @@ export default class Sky
         const shift = { hours: clock.offset / 3600000 }
         folder.add(shift, 'hours').min(-24).max(24).step(0.05).name('hours from now')
             .onChange((hours) => { clock.offset = hours * 3600000 })
-        folder.add(config, 'cloudCoverage').min(0).max(1).step(0.01)
-            .onChange((value) => { this.mapMaterial.uniforms.uCoverage.value = value })
-        folder.add(config, 'cloudWind').min(0).max(30).step(0.1)
+        for(const key of [ 'coverage', 'overcast', 'dark', 'rain', 'thunder' ])
+            folder.add(this.weather.now, key).min(0).max(1).step(0.01).listen()
+                .onChange((value) => { this.weather.goal[key] = value })
         folder.add(this.renderer.instance, 'toneMappingExposure').min(0.02).max(20).step(0.01).listen()
     }
 

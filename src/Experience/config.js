@@ -56,8 +56,7 @@ export const sky = {
     starlight: 1.7,
     milkyWay: 0.030,
 
-    cloudCoverage: 0.36,
-    cloudWind: 4.5,
+    cloudCoverage: 0.36,     // when the weather is not known
 
     // Height of the sun in degrees: light from the whole sky, exposure
     moods: [

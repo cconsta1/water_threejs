@@ -15,6 +15,7 @@ export default class Interface
 
         this.element = document.querySelector('.controls')
         this.time = document.querySelector('.time')
+        this.weather = document.querySelector('.weather')
         this.soundButton = document.querySelector('.sound')
         this.soundState = this.soundButton.querySelector('span')
 
@@ -65,6 +66,13 @@ export default class Interface
 
     update()
     {
+        const { label: weather } = this.experience.weather
+        if(weather !== this.shownWeather)
+        {
+            this.shownWeather = weather
+            this.weather.textContent = weather && `, ${weather}`
+        }
+
         // Formatting a date is slow, and the minute rarely changes
         const minute = Math.floor(this.clock.now() / 60000)
         if(minute === this.minute)

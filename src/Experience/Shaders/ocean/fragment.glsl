@@ -27,6 +27,9 @@ uniform float uDepthSlope;
 uniform vec3 uAbsorption;
 uniform vec3 uDeepColor;
 uniform vec3 uSeagrassColor;
+uniform float uVisibility;
+uniform float uRain;
+uniform vec4 uFlash;            // lightning: strength, bearing
 
 varying vec3 vWorldPosition;
 varying vec2 vSurface;
@@ -45,6 +48,29 @@ float seabedDepth(vec2 xz)
     float undulation = texture2D(uNoiseMap, xz * 0.0031 + 0.13).r * 2.0 - 1.0;
     float reach = length(xz * vec2(0.8, 1.0));
     return max(uDepthMin + reach * uDepthSlope + undulation * (0.9 + reach * 0.05), 0.8);
+}
+
+// Rings spreading from raindrops, one to a cell at a time
+vec2 rainRings(vec2 p, float time)
+{
+    vec2 total = vec2(0.0);
+    for(int j = 0; j <= 1; j++)
+        for(int i = 0; i <= 1; i++)
+        {
+            vec2 id = floor(p - 0.5) + vec2(float(i), float(j));
+            vec3 h = fract(sin(vec3(dot(id, vec2(127.1, 311.7)), dot(id, vec2(269.5, 183.3)), dot(id, vec2(419.2, 371.9)))) * 43758.5453);
+            float clock = time * 1.5 + h.z;
+            float age = fract(clock);
+            // Somewhere else every time, and only as many as it rains
+            vec2 spot = fract(h.xy + floor(clock) * vec2(0.754, 0.569));
+            if(fract(h.z * 7.0 + floor(clock) * 0.618) > uRain * 1.2)
+                continue;
+            vec2 d = p - id - 0.25 - spot * 0.5;
+            float r = length(d);
+            float ring = (r - age * 0.55) * 24.0;
+            total += d / max(r, 0.01) * sin(ring) * exp(-ring * ring * 0.09) * (1.0 - age) * (1.0 - age);
+        }
+    return total;
 }
 
 // Smith masking for a rough sea, for one direction
@@ -107,6 +133,12 @@ void main()
         ) / cell;
     }
 
+    float hit = uRain > 0.0 ? uRain * (1.0 - smoothstep(10.0, 38.0, viewDistance)) : 0.0;
+    vec2 rings = vec2(0.0);
+    if(hit > 0.0)
+        rings = (rainRings(xz * 3.1, uTime) + rainRings(xz.yx * 4.7 + 9.3, uTime * 1.13).yx) * 0.42 * smoothstep(0.0, 0.3, hit);
+    slope += rings;
+
     // Waves smaller than a pixel vanish from the slope but still scatter
     // light, so what the filtering removed comes back as roughness
     vec2 across = dFdx(vSurface);
@@ -117,6 +149,9 @@ void main()
     float lost = 0.0;
     for(int i = 0; i < 3; i++)
         lost += uSlopeVariance[i] * clamp(log2(max(footprint * uWaveTexels / uTiles[i], 1.0)) / 5.0, 0.0, 1.0);
+
+    // Rain roughens all of it
+    lost += uRain * 0.004;
 
     vec3 N = normalize(vec3(-slope.x, 1.0, -slope.y));
 
@@ -172,6 +207,14 @@ void main()
             vec2 edge = smoothstep(vec2(0.0), vec2(0.03), min(uv, 1.0 - uv));
             reflection = mix(reflection, stone.rgb / max(stone.a, 0.01), clamp(stone.a, 0.0, 1.0) * edge.x * edge.y * meets);
         }
+    }
+
+    // Lightning leaves a broken streak on the water below it
+    if(uFlash.x > 0.0)
+    {
+        float aside = atan(R.x, -R.z) - uFlash.y;
+        aside -= 6.28318530718 * floor(aside / 6.28318530718 + 0.5);
+        reflection += uSkyIrradiance / PI * uFlash.x * exp(-aside * aside * 45.0) * exp(-R.y * 3.0) * (0.35 + 0.9 * uFlash.z);
     }
 
     // Foam. Whitecaps left behind by crests that fold over, and the wash
@@ -242,7 +285,7 @@ void main()
     {
         // The texture is ranked: a share `cover` of it lies above 1 - cover.
         // Two layers slide over each other, so no patch keeps its shape.
-        vec2 lying = (vSurface + slope * 0.35) / uFoamTile;
+        vec2 lying = (vSurface + (slope - rings * 0.85) * 0.35) / uFoamTile;
         float lace = texture2D(uFoamMap, lying + uTime * vec2(0.0011, -0.0007)).r;
         float torn = texture2D(uFoamMap, mat2(0.6, 0.8, -0.8, 0.6) * lying * 0.43 - uTime * 0.0009).r;
         float height = lace * 0.68 + torn * 0.32;
@@ -275,7 +318,7 @@ void main()
 
     // Air between here and there takes on the colour of the sky behind it
     vec3 haze = skyRadiance(normalize(vec3(-V.x, 0.012, -V.z)), 4.0).rgb;
-    float fog = 1.0 - exp(-viewDistance / 16000.0);
+    float fog = 1.0 - exp(-viewDistance * (1.0 / uVisibility + uRain * 0.0055));
     fog = max(fog, smoothstep(uHorizonFade.x, uHorizonFade.y, viewDistance));
     color = mix(color, haze, fog);
 

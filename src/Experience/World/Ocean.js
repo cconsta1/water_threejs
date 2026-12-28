@@ -110,6 +110,7 @@ export default class Ocean
                 ...rocks.mirrorUniforms,
                 ...rocks.shadowUniforms,
                 ...wash.uniforms,
+                ...sky.weatherUniforms,
 
                 uTime: { value: 0 },
                 uSparkle: sky.sparkle,
