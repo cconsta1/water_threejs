@@ -127,11 +127,11 @@ export const quality = {
             milkyWay: 'sky/milky-way-small.webp'
         },
         high: {
-            megapixels: 3.4, minPixelRatio: 0.6, samples: 2,
+            megapixels: 3.0, minPixelRatio: 0.6, samples: 2,
             cellSize: 0.34, cellGrowth: 1.055, fftSize: 256, halfFloat: false,
             skyWidth: 3072, cloudSteps: 112, shadowSize: 2048,
             washSize: 768, mirrorScale: 0.4, spray: 640,
-            rocks: 'rock/rocks.glb', rockColor: 'rock/color.webp', rockNormal: 'rock/normal.webp',
+            rocks: 'rock/rocks.glb', rockColor: 'rock/color-small.webp', rockNormal: 'rock/normal-small.webp',
             milkyWay: 'sky/milky-way-small.webp'
         }
     }
@@ -153,5 +153,7 @@ export const camera = {
     // The least height above the water around the viewer
     clearance: 1.5,
     // How much of the passing swell the viewer rides
-    heave: 0.5
+    heave: 0.5,
+    // Waves with a greater deviation than this rock the viewer no more
+    steadiness: 0.20
 }

@@ -7,9 +7,12 @@ import { quality as qualityConfig } from '../config.js'
 // 1. A level, chosen once, sets how much there is to draw.
 // 2. The pixel ratio starts from a megapixel budget rather than from
 //    devicePixelRatio: a large Retina panel at 2x asks for 6-23 megapixels.
-// 3. Then it measures. Once a second it steps the pixel ratio down when the
-//    GPU is falling behind, or back up when there is headroom. A ratio that
-//    has failed is remembered for a while, so it does not bounce.
+// 3. Then it measures. A fast display that the GPU cannot keep up with gets
+//    every second frame instead, evenly spaced.
+// 4. Below that, once a second it steps the pixel ratio down when the GPU is
+//    falling behind, or back up to where it started when there is headroom.
+//    A ratio that has failed is remembered for a while, so it does not
+//    bounce: every change makes new buffers, and that can be seen.
 export default class Quality extends EventEmitter
 {
     constructor()
@@ -18,6 +21,7 @@ export default class Quality extends EventEmitter
 
         this.experience = new Experience()
         this.sizes = this.experience.sizes
+        this.time = this.experience.time
         this.debug = this.experience.debug
 
         this.parameters = { ...qualityConfig }
@@ -29,9 +33,12 @@ export default class Quality extends EventEmitter
         this.headroomWindows = 0
         this.ceiling = Infinity      // last ratio known to be too slow
         this.ceilingExpires = 0
+        this.failures = 0            // steps up that had to be taken back
         this.refreshCap = Infinity   // frame rate the browser will not exceed
         this.capExpires = 0
         this.trial = null            // the step down being judged
+        this.late = 0                // frames that missed their turn
+        this.behind = 0              // seconds in a row with too many of them
         this.fps = 0
         this.adaptive = true
 
@@ -55,20 +62,24 @@ export default class Quality extends EventEmitter
         const { megapixels, minPixelRatio } = this.settings
         const area = this.sizes.width * this.sizes.height
 
-        this.maxRatio = Math.min(window.devicePixelRatio, this.parameters.maxPixelRatio)
+        const sharpest = Math.min(window.devicePixelRatio, this.parameters.maxPixelRatio)
         const budget = Math.sqrt(megapixels * 1e6 / area)
-        const ratio = Math.min(Math.max(budget, minPixelRatio), this.maxRatio)
+        const ratio = Math.min(Math.max(budget, minPixelRatio), sharpest)
+        this.maxRatio = ratio
 
         // A resize keeps whatever the measurements have settled on, if lower
         this.pixelRatio = this.pixelRatio ? Math.min(this.pixelRatio, ratio) : ratio
         this.ceiling = Infinity
         this.trial = null
+        this.behind = 0
+        this.time.divisor = 1
         this.restart()
     }
 
     restart()
     {
         this.frames = 0
+        this.late = 0
         this.windowTime = 0
     }
 
@@ -96,15 +107,36 @@ export default class Quality extends EventEmitter
 
         this.frames++
         this.windowTime += delta
+        if(delta > this.time.interval * this.time.divisor * 1.4)
+            this.late++
 
         if(this.windowTime < 1000)
             return
 
         this.fps = (this.frames * 1000) / this.windowTime
+        const late = this.late / this.frames
         this.restart()
 
-        if(this.adaptive)
+        if(this.adaptive && !this.pace(late))
             this.adapt(performance.now())
+    }
+
+    // Whether the display is fast enough to skip some of its frames. While
+    // it is, that is the only thing that changes.
+    pace(late)
+    {
+        const { time } = this
+        const slower = 1000 / time.interval / (time.divisor + 1)
+        if(slower < 48)
+            return false
+
+        this.behind = late > 0.08 ? this.behind + 1 : 0
+        if(this.behind >= 2)
+        {
+            this.behind = 0
+            time.divisor++
+        }
+        return true
     }
 
     adapt(now)
@@ -124,13 +156,17 @@ export default class Quality extends EventEmitter
             const scale = Math.max(Math.sqrt(this.fps / upgrade), 0.7)
             const before = this.pixelRatio
             this.headroomWindows = 0
+            if(this.climbed)
+                this.failures++
+            this.climbed = false
             this.setRatio(before * scale)
 
             if(this.pixelRatio < before)
             {
                 this.trial = { ratio: before, fps: this.fps }
                 this.ceiling = before
-                this.ceilingExpires = now + 20000
+                // Longer every time, or it would never come to rest
+                this.ceilingExpires = now + 60000 * 2 ** Math.min(this.failures, 4)
             }
         }
         else if(this.fps >= upgrade && this.pixelRatio < this.maxRatio)
@@ -139,12 +175,16 @@ export default class Quality extends EventEmitter
 
             if(now > this.ceilingExpires)
                 this.ceiling = Infinity
+            // Stepping up has failed before, so leave it alone for now
+            else if(this.failures > 0)
+                return
 
             // Sustained headroom only, and never back up to a ratio that failed
             const next = Math.min(this.pixelRatio * 1.12, this.ceiling * 0.97)
             if(this.headroomWindows >= 3 && next > this.pixelRatio)
             {
                 this.headroomWindows = 0
+                this.climbed = true
                 this.setRatio(next)
             }
         }

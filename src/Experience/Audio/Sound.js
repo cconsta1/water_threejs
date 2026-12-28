@@ -149,6 +149,14 @@ export default class Sound extends EventEmitter
         this.trigger('change')
     }
 
+    // Only fetched once it rains, and only tried once
+    loadRain()
+    {
+        this.raining ??= this.decode('rain')
+            .then((recording) => this.sea.addRain(recording))
+            .catch((error) => console.warn('Could not load the rain', error))
+    }
+
     // Lightning `distance` metres away. Its recording is only fetched when
     // there is a storm; the sound is a few seconds behind the light, and
     // that is usually long enough.
@@ -181,7 +189,10 @@ export default class Sound extends EventEmitter
 
         this.camera.getWorldDirection(this.forward)
         this.sea.setListener(this.camera.position, this.forward)
-        this.sea.update(this.surf.viewer.height / this.surf.deviation, this.experience.time.delta * 0.001)
+        const { rain } = this.experience.weather.now
+        if(rain > 0.01)
+            this.loadRain()
+        this.sea.update(this.surf.viewer.height / this.surf.deviation, this.experience.time.delta * 0.001, rain)
         this.watchForCrests()
     }
 

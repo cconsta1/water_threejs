@@ -117,9 +117,11 @@ are also summed on the CPU, at the viewer and along the rocks. Reading the sea
 early enough for its loudest moment to meet it. Waves on the rock are heard
 from where they break, and the hiss of foam rises and falls with the foam.
 
-**Resolution.** `Quality.js` starts inside a megapixel budget, measures the
-frame rate and adjusts the pixel ratio to hold it. If fewer pixels do not make
-it faster, as in Low Power Mode on an iPhone, it gives the sharpness back.
+**Resolution.** `Quality.js` starts inside a megapixel budget and measures the
+frame rate. A fast display that asks for more frames than the GPU can draw gets
+every second one, evenly spaced. Below that the pixel ratio is lowered. If fewer
+pixels do not make it faster, as in Low Power Mode on an iPhone, it gives the
+sharpness back.
 
 **Phones and tablets.** There are three levels of detail in `config.js`, for
 phones, tablets and desktops. The lower ones have a smaller FFT, sky map, sea
@@ -149,9 +151,10 @@ widens to keep the tall rock in frame.
   [717852](https://freesound.org/s/717852/)), Eelke
   ([279048](https://freesound.org/s/279048/)) and Znalac
   ([163696](https://freesound.org/s/163696/))
-- Thunder, also CC0 on Freesound: TRP ([574385](https://freesound.org/s/574385/)),
+- Thunder and rain, also CC0 on Freesound: TRP ([574385](https://freesound.org/s/574385/)),
   Fission9 ([581125](https://freesound.org/s/581125/)) and Kragnour
-  ([473864](https://freesound.org/s/473864/))
+  ([473864](https://freesound.org/s/473864/)), and rain by hz37
+  ([393728](https://freesound.org/s/393728/))
 - Typeface: [GFS Neohellenic](https://fonts.google.com/specimen/GFS+Neohellenic)
   by the Greek Font Society (SIL Open Font License)
 

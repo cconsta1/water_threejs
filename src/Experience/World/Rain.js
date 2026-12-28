@@ -63,7 +63,7 @@ export default class Rain
 
     setDrops()
     {
-        const count = this.experience.quality.settings.spray * 28
+        const count = this.experience.quality.settings.spray * 22
         const seeds = Float32Array.from({ length: count * 4 }, Math.random)
         this.drops = this.addMesh('seed', seeds, this.uniforms, rainVertexShader, rainFragmentShader)
     }
@@ -71,8 +71,8 @@ export default class Rain
     setImpacts()
     {
         const { spray } = this.experience.quality.settings
-        const onRock = this.findLedges(spray * 5)
-        const onSea = spray * 7
+        const onRock = this.findLedges(spray * 3)
+        const onSea = spray * 5
         const places = new Float32Array((onSea + onRock.length) * 4)
         for(let i = 0; i < onSea; i++)
             places.set([ Math.random(), 0, Math.random(), 0 ], i * 4)

@@ -165,7 +165,12 @@ export default class WaveField
         this.seconds = this.time.elapsed * 0.001
         this.transform()
         this.unpack()
-        this.traceCaustics()
+        // They change slowly enough for sixty a second
+        if(this.time.current - (this.traced ?? -Infinity) > 14)
+        {
+            this.traced = this.time.current
+            this.traceCaustics()
+        }
     }
 
     transform()

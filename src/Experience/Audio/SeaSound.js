@@ -35,6 +35,7 @@ const clamp = (value, low, high) => Math.min(Math.max(value, low), high)
 //   near    a wave passing the viewer, one recording for each crest
 //   rock    a wave breaking on the rocks, heard from where it hits
 //   splash  a hand in the water
+//   rain    as much of it as is falling
 //   thunder after lightning, as late as it is far away
 export default class SeaSound
 {
@@ -75,6 +76,11 @@ export default class SeaSound
         gain.gain.value = level
         filter.connect(gain).connect(this.output)
         return { buffer, gain, filter, next: 0 }
+    }
+
+    addRain(buffer)
+    {
+        this.rain = this.loop(buffer, 0)
     }
 
     fade(level, seconds, when = this.context.currentTime)
@@ -176,8 +182,8 @@ export default class SeaSound
     }
 
     // Called every frame. `swell` is the height of the sea at the viewer now,
-    // in standard deviations.
-    update(swell, delta)
+    // in standard deviations, and `rain` how hard it rains, from 0 to 1.
+    update(swell, delta, rain)
     {
         const now = this.context.currentTime
         this.extend(this.bed)
@@ -195,6 +201,16 @@ export default class SeaSound
         const level = 1 - Math.exp(-this.fizz * 0.75)
         this.foam.gain.gain.setTargetAtTime((0.035 + level * 0.36) * (0.35 + 0.65 * this.nearness), now, 0.28)
         this.foam.filter.frequency.setTargetAtTime(2600 + level * 12000, now, 0.35)
+
+        // Light rain is a soft patter. Heavy rain has more of everything,
+        // the bright hiss of small drops most of all.
+        if(this.rain)
+        {
+            if(rain > 0.01)
+                this.extend(this.rain)
+            this.rain.gain.gain.setTargetAtTime(rain > 0.01 ? 0.10 + rain * 0.42 : 0, now, 1.5)
+            this.rain.filter.frequency.setTargetAtTime(3800 + rain * 10000, now, 1.5)
+        }
     }
 
     // A crest will pass the viewer `ahead` seconds from now

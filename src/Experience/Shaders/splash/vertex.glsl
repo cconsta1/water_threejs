@@ -82,7 +82,11 @@ void main()
     float ends = mist ? smoothstep(0.0, 0.18, age) * (1.0 - age) * (1.0 - age) : smoothstep(0.0, 0.04, age) * (1.0 - smoothstep(0.80, 1.0, age));
     // Not across the face of whoever stands right behind it
     vOpacity = opacity * ends * smoothstep(0.6, 2.5, -view.z);
-    vLit = rockShadow(centre, 3.0) * smoothstep(0.0, 0.7, skyRadiance(uKeyDirection, 3.0).a);
+    // One look at the shadow is enough for something this small
+    vec4 shaded = uRockShadowMatrix * vec4(centre, 1.0);
+    vec3 from = shaded.xyz * 0.5 + 0.5;
+    bool outside = any(lessThan(from, vec3(0.0))) || any(greaterThan(from, vec3(1.0)));
+    vLit = (outside ? 1.0 : rockLit(from.xy, from.z - 0.0012)) * smoothstep(0.0, 0.7, skyRadiance(uKeyDirection, 3.0).a);
 
     gl_Position = projectionMatrix * vec4(view, 1.0);
 }

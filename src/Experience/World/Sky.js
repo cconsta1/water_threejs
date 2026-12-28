@@ -361,8 +361,10 @@ export default class Sky
         const seconds = this.time.elapsed * 0.001
         const passed = seconds - (this.drifted ?? seconds)
         this.drifted = seconds
-        this.drift.x -= x * 1.4 * passed
-        this.drift.y -= z * 1.4 * passed
+        // Too fast, and one finished map no longer fades into the next
+        const pace = Math.min(1.4, 5 / Math.max(Math.hypot(x, z), 0.1))
+        this.drift.x -= x * pace * passed
+        this.drift.y -= z * pace * passed
         uniforms.uWind.value.copy(this.drift)
         uniforms.uJitter.value = (uniforms.uJitter.value + 0.618) % 1
     }

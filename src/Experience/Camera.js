@@ -88,7 +88,9 @@ export default class Camera
             // Up close the viewer floats; from far away they are flying
             const distance = this.controls.getDistance()
             const afloat = 1 - THREE.MathUtils.smoothstep(distance, 40, 70)
-            const target = surf.viewer.height * cameraConfig.heave * afloat
+            // In a high sea only as much of it as is comfortable to watch
+            const calm = Math.min(cameraConfig.steadiness / surf.deviation, 1)
+            const target = surf.viewer.height * cameraConfig.heave * afloat * calm
             this.heave += (target - this.heave) * ease
         }
 
